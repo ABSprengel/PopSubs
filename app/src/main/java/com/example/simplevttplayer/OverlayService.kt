@@ -1,4 +1,4 @@
-package com.example.simplevttplayer // **IMPORTANT: Adjust package name if needed!**
+package com.example.simplevttplayer
 
 import android.app.Service
 import android.widget.Toast
@@ -30,6 +30,13 @@ class OverlayService : Service() {
         const val EXTRA_SUBTITLE_TEXT = "subtitle_text"
         // Live caption styling broadcast
         const val ACTION_UPDATE_STYLE = "com.example.simplevttplayer.UPDATE_STYLE"
+
+        /**
+         * Sent by the service once it is up and listening, asking MainActivity to (re)send the
+         * current caption + style. Service creation is dispatched through the main-thread queue,
+         * so anything broadcast right after startService() would land before this receiver exists.
+         */
+        const val ACTION_REQUEST_STATE = "com.example.simplevttplayer.REQUEST_STATE"
         const val EXTRA_TEXT_SIZE = "text_size"
         const val EXTRA_TEXT_COLOR = "text_color"
         const val EXTRA_BOX_COLOR = "box_color"
@@ -110,10 +117,13 @@ class OverlayService : Service() {
             LocalBroadcastManager.getInstance(this).registerReceiver(subtitleUpdateReceiver, filter)
             Log.d(TAG, "SubtitleUpdateReceiver registered.")
 
+            // Now that we are listening, ask for the current caption/style.
+            LocalBroadcastManager.getInstance(this).sendBroadcast(Intent(ACTION_REQUEST_STATE))
+
         } catch (e: Exception) {
             // Catch potential errors during view inflation or adding to WindowManager
             Log.e(TAG, "Error during OverlayService onCreate", e)
-            Toast.makeText(this, "Failed to create overlay.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.toast_overlay_start_failed, Toast.LENGTH_SHORT).show()
             stopSelf() // Stop the service if initialization fails
         }
     }

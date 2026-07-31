@@ -5,11 +5,12 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="8dp"
+    android:visibility="gone"
     android:background="#CC000000"> <TextView
     android:id="@+id/textViewOverlaySubtitle"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:text="[Subtitle Overlay]"
+    android:text=""
     android:textColor="#FFFFFF"
     android:textSize="18sp"
     android:gravity="center"

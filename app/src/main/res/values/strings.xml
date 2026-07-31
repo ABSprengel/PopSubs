@@ -26,4 +26,41 @@
     <string name="prev_cue">Previous cue</string>
     <string name="next_cue">Next cue</string>
     <string name="setting_time_format">Time display format</string>
+
+    <!-- Settings sheet value labels -->
+    <string name="label_with_sp">%1$s (%2$dsp)</string>
+    <string name="label_with_speed">%1$s (%2$sx)</string>
+    <string name="label_with_seconds">%1$s (%2$ss)</string>
+    <string name="time_format_example">Current time: %1$s</string>
+
+    <!-- Overlay toggle -->
+    <string name="show_overlay">Show Overlay</string>
+    <string name="hide_overlay">Hide Overlay</string>
+    <string name="toast_overlay_shown">Overlay shown</string>
+    <string name="toast_overlay_hidden">Overlay hidden</string>
+    <string name="toast_overlay_permission_required">Overlay permission required.</string>
+    <string name="toast_overlay_permission_needed">PopSubs needs the \'Draw over other apps\' permission.</string>
+    <string name="toast_overlay_settings_failed">Could not open the permission settings.</string>
+    <string name="toast_overlay_start_failed">Failed to start the overlay.</string>
+
+    <!-- File loading -->
+    <string name="file_label">File: %1$s</string>
+    <string name="file_label_unsupported">File: %1$s (not VTT/SRT?)</string>
+    <string name="file_label_unknown">File: (unknown)</string>
+    <string name="toast_selection_cancelled">File selection cancelled</string>
+    <string name="toast_not_subtitle">Not a VTT or SRT file (%1$s)</string>
+    <string name="toast_no_filename">Could not read the file name.</string>
+    <string name="toast_cues_loaded">%1$s loaded: %2$d cues</string>
+    <string name="toast_no_cues">No subtitle cues found in that file.</string>
+    <string name="toast_stream_failed">Could not open the file.</string>
+    <string name="toast_load_error">Error loading file: %1$s</string>
+    <string name="toast_bad_vtt_header">Not a valid WebVTT file (missing WEBVTT header).</string>
+    <string name="toast_parse_error">Something went wrong while parsing the subtitle file.</string>
+
+    <!-- Caption placeholders shown in the caption view itself -->
+    <string name="caption_select_file">[Select VTT / SRT file]</string>
+    <string name="caption_loading">[Loading…]</string>
+    <string name="caption_ready">[Ready to play]</string>
+    <string name="caption_finished">[Playback finished]</string>
+    <string name="caption_error">[Error loading file]</string>
 </resources>

@@ -1,8 +1,11 @@
-package com.example.simplevttplayer // **<<< CHECK THIS LINE CAREFULLY!**
+package com.example.simplevttplayer
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -20,8 +23,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import java.io.BufferedReader
-import java.io.InputStream
+import java.util.concurrent.Executors
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.result.ActivityResultLauncher
@@ -88,26 +90,43 @@ class MainActivity : AppCompatActivity() {
     private lateinit var buttonFsExit: MaterialButton
 
     // --- Subtitle Data ---
-    data class SubtitleCue( val startTimeMs: Long, val endTimeMs: Long, val text: String )
     private var subtitleCues: List<SubtitleCue> = emptyList()
     private var selectedFileUri: Uri? = null
 
+    /** Latest end time across all cues — cues are sorted by *start*, so last() is not the end. */
+    private var durationMs: Long = 0L
+
     // --- Playback & UI State ---
     private val handler = Handler(Looper.getMainLooper())
+    private val parseExecutor = Executors.newSingleThreadExecutor()
     private var isPlaying = false
     private var startTimeNanos: Long = 0L
     private var pausedElapsedTimeMillis: Long = 0L
     private var currentCueIndex: Int = -1
     private var wasPlayingBeforeSeek = false
-    private var isOverlayUIShown = true
+    // Starts false: nothing is shown over other apps until the user asks for it.
+    private var isOverlayUIShown = false
     private var isFullscreen = false
+
+    /** Last caption text broadcast to the overlay, so we only broadcast on an actual change. */
+    private var lastSentCaption: String? = null
+
+    /** The overlay service asks for the current state once its own receiver is live. */
+    private val overlayStateRequestReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            Log.d(TAG, "Overlay requested current state.")
+            sendStyleUpdate()
+            lastSentCaption = null // force the caption through, unchanged or not
+            sendSubtitleUpdate(currentCaptionText())
+        }
+    }
 
     // --- File Selection Launcher ---
     private val selectSubtitleFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             result.data?.data?.also { uri -> loadSubtitleFromUri(uri) }
         } else {
-            Toast.makeText(this, "File selection cancelled", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.toast_selection_cancelled, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -118,8 +137,16 @@ class MainActivity : AppCompatActivity() {
         setSupportActionBar(findViewById(R.id.toolbar))
 
         overlayPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (checkOverlayPermission()) { Log.d(TAG, "Overlay perm granted post-settings."); startOverlayService()
-            } else { Log.w(TAG, "Overlay perm not granted post-settings."); Toast.makeText(this, "Overlay permission required.", Toast.LENGTH_SHORT).show() }
+            if (checkOverlayPermission()) {
+                Log.d(TAG, "Overlay perm granted post-settings.")
+                startOverlayService()
+            } else {
+                Log.w(TAG, "Overlay perm not granted post-settings.")
+                Toast.makeText(this, R.string.toast_overlay_permission_required, Toast.LENGTH_SHORT).show()
+                // Permission refused, so no overlay is showing — keep the toggle honest.
+                isOverlayUIShown = false
+                updateOverlayButtonState()
+            }
         }
 
         // Init UI Elements
@@ -167,11 +194,7 @@ class MainActivity : AppCompatActivity() {
             btn.setOnClickListener { seekBy(delta) }
             seekButtons.add(btn)
         }
-        buttonLaunchOverlay.setOnClickListener {
-            isOverlayUIShown = !isOverlayUIShown
-            if (isOverlayUIShown) { Log.d(TAG,"Overlay ON"); Toast.makeText(this,"Overlay Shown",Toast.LENGTH_SHORT).show(); handleLaunchOverlayClick(); sendStyleUpdate(); sendSubtitleUpdate(textViewSubtitle.text.toString())
-            } else { Log.d(TAG,"Overlay OFF"); Toast.makeText(this,"Overlay Hidden",Toast.LENGTH_SHORT).show(); sendSubtitleUpdate("") }
-        }
+        buttonLaunchOverlay.setOnClickListener { setOverlayShown(!isOverlayUIShown) }
         setupSliderListener() // Setup listener for the Slider
 
         // Fullscreen listeners
@@ -195,18 +218,37 @@ class MainActivity : AppCompatActivity() {
         buttonLaunchOverlay.isEnabled = false
         sliderPlayback.isEnabled = false
         setPlayButtonState(false) // Ensure correct initial icon
+        updateOverlayButtonState()
         applyCaptionStyle()       // Apply saved caption look
 
-        // Handle file opened from another app
-        if (intent?.action == Intent.ACTION_VIEW) {
-            intent.data?.let { loadSubtitleFromUri(it) }
-        }
+        LocalBroadcastManager.getInstance(this).registerReceiver(
+            overlayStateRequestReceiver, IntentFilter(OverlayService.ACTION_REQUEST_STATE)
+        )
+
+        handleViewIntent(intent)
+    }
+
+    /**
+     * launchMode is standard, so a second file normally arrives as a fresh instance — but handle
+     * the reused-task case explicitly rather than silently ignoring the new file.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleViewIntent(intent)
+    }
+
+    private fun handleViewIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        intent.data?.let { loadSubtitleFromUri(it) }
     }
 
     // *** ADDED Keep Screen On flag clearing ***
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(updateRunnable)
+        parseExecutor.shutdownNow()
+        LocalBroadcastManager.getInstance(this).unregisterReceiver(overlayStateRequestReceiver)
         stopOverlayService()
         // Ensure screen on flag is cleared if activity is destroyed
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -230,13 +272,7 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(slider: Slider) {
                 val seekToMillis = slider.value.toLong()
                 Log.d(TAG, "Seek finished via Slider at: $seekToMillis ms")
-                pausedElapsedTimeMillis = seekToMillis
-                textViewCurrentTime.text = formatTime(pausedElapsedTimeMillis)
-                val currentCue = findCueForTime(pausedElapsedTimeMillis)
-                val currentText = currentCue?.text ?: ""
-                setCaptionText(currentText)
-                sendSubtitleUpdate(currentText)
-                rebaseClock()
+                seekTo(seekToMillis)
                 if (wasPlayingBeforeSeek) { startPlayback() }
                 else { setPlayButtonState(false) } // Ensure icon is Play if not resuming
             }
@@ -251,60 +287,162 @@ class MainActivity : AppCompatActivity() {
         selectedFileUri = uri
         val fileName = getFileName(uri)
         resetPlayback()
-        if (fileName != null) {
-            textViewFilePath.text = "File: $fileName"
-            when {
-                fileName.lowercase().endsWith(".vtt") -> loadAndParseSubtitleFile(uri, "vtt")
-                fileName.lowercase().endsWith(".srt") -> loadAndParseSubtitleFile(uri, "srt")
-                else -> {
-                    Toast.makeText(this, "Not VTT/SRT ($fileName)", Toast.LENGTH_LONG).show()
-                    resetPlaybackStateOnError()
-                    textViewFilePath.text = "File: $fileName (Not VTT/SRT?)"
-                }
-            }
-        } else {
-            Toast.makeText(this, "No filename.", Toast.LENGTH_SHORT).show()
+        if (fileName == null) {
+            Toast.makeText(this, R.string.toast_no_filename, Toast.LENGTH_SHORT).show()
             resetPlaybackStateOnError()
-            textViewFilePath.text = "File: (Unknown)"
+            textViewFilePath.text = getString(R.string.file_label_unknown)
+            return
+        }
+        textViewFilePath.text = getString(R.string.file_label, fileName)
+        // Extension first, then the provider's MIME type; content sniffing is the last resort and
+        // happens on the background thread once the text has been read.
+        val format = SubtitleParser.formatForFileName(fileName)
+            ?: SubtitleParser.formatForMimeType(contentResolver.getType(uri))
+        loadAndParseSubtitleFile(uri, format, fileName)
+    }
+
+    /**
+     * Read + parse off the main thread (a content provider can be slow regardless of file size),
+     * then apply the result back on the UI thread.
+     */
+    private fun loadAndParseSubtitleFile(uri: Uri, format: SubtitleParser.Format?, fileName: String) {
+        Log.d(TAG, "Loading subtitle file: $uri (format hint: $format)")
+        setCaptionText(getString(R.string.caption_loading))
+        // Drop the previous file's state now: the load is async, and leaving the transport live
+        // would let the user start playing cues that are about to be replaced.
+        subtitleCues = emptyList()
+        durationMs = 0L
+        setControlsEnabled(false)
+        parseExecutor.execute {
+            val outcome: Result<Pair<SubtitleParser.Format, SubtitleParser.Result>> = runCatching {
+                val text = contentResolver.openInputStream(uri)?.use { SubtitleParser.readText(it) }
+                    ?: throw StreamUnavailableException()
+                val resolved = format ?: SubtitleParser.detectFormat(text)
+                    ?: throw UnsupportedFormatException()
+                resolved to SubtitleParser.parse(text, resolved)
+            }
+            handler.post {
+                if (isFinishing || isDestroyed) return@post
+                outcome.fold(
+                    onSuccess = { (resolved, result) -> onSubtitlesParsed(resolved, result) },
+                    onFailure = { e -> onSubtitleLoadFailed(e, fileName) }
+                )
+            }
         }
     }
 
-    private fun loadAndParseSubtitleFile(uri: Uri, format: String) {
-        Log.d(TAG, "Attempting to load $format file: $uri")
-        try {
-            contentResolver.openInputStream(uri)?.use { inputStream ->
-                subtitleCues = if (format == "vtt") parseVtt(inputStream) else parseSrt(inputStream)
-                if (subtitleCues.isNotEmpty()) {
-                    Toast.makeText(this, "${format.uppercase()} loaded: ${subtitleCues.size} cues", Toast.LENGTH_SHORT).show()
-                    buttonPlayPause.isEnabled = true; buttonReset.isEnabled = true; buttonLaunchOverlay.isEnabled = true
-                    buttonPrevCue.isEnabled = true; buttonNextCue.isEnabled = true
-                    seekButtons.forEach { it.isEnabled = true }
-                    val duration = subtitleCues.lastOrNull()?.endTimeMs ?: 0L
-                    sliderPlayback.valueFrom = 0.0f; sliderPlayback.valueTo = duration.toFloat(); sliderPlayback.value = 0.0f; sliderPlayback.isEnabled = true
-                    setCaptionText("[Ready to play]"); textViewCurrentTime.text = formatTime(0)
-                    isOverlayUIShown = true; setPlayButtonState(false); sendSubtitleUpdate("")
-                } else { Toast.makeText(this, "No cues parsed.", Toast.LENGTH_LONG).show(); resetPlaybackStateOnError() }
-            } ?: run { Toast.makeText(this, "Failed file stream.", Toast.LENGTH_LONG).show(); Log.w(TAG, "Null InputStream: $uri"); resetPlaybackStateOnError() }
-        } catch (e: Exception) { Log.e(TAG, "load/parse $format error", e); Toast.makeText(this, "Load ${format.uppercase()} error: ${e.message}", Toast.LENGTH_LONG).show(); resetPlaybackStateOnError() }
+    private class UnsupportedFormatException : Exception()
+    private class StreamUnavailableException : Exception()
+
+    private fun onSubtitlesParsed(format: SubtitleParser.Format, result: SubtitleParser.Result) {
+        when (result.error) {
+            SubtitleParser.ParseError.BAD_VTT_HEADER ->
+                Toast.makeText(this, R.string.toast_bad_vtt_header, Toast.LENGTH_LONG).show()
+            SubtitleParser.ParseError.FAILED ->
+                Toast.makeText(this, R.string.toast_parse_error, Toast.LENGTH_LONG).show()
+            null -> Unit
+        }
+        subtitleCues = result.cues
+        if (subtitleCues.isEmpty()) {
+            if (result.error == null) {
+                Toast.makeText(this, R.string.toast_no_cues, Toast.LENGTH_LONG).show()
+            }
+            resetPlaybackStateOnError()
+            return
+        }
+        Toast.makeText(
+            this,
+            getString(R.string.toast_cues_loaded, format.name, subtitleCues.size),
+            Toast.LENGTH_SHORT
+        ).show()
+
+        durationMs = subtitleCues.maxOf { it.endTimeMs }
+        setControlsEnabled(true)
+        sliderPlayback.valueFrom = 0.0f
+        sliderPlayback.valueTo = durationMs.toFloat()
+        sliderPlayback.value = 0.0f
+        setCaptionText(getString(R.string.caption_ready))
+        textViewCurrentTime.text = formatTime(0)
+        setPlayButtonState(false)
+        sendSubtitleUpdate("")
     }
 
-    // --- VTT Parsing Logic ---
-    private fun parseVtt(inputStream: InputStream): List<SubtitleCue> { val c=mutableListOf<SubtitleCue>(); val r=inputStream.bufferedReader(Charsets.UTF_8); try { var h=r.readLine(); if(h?.startsWith("\uFEFF")==true){h=h.substring(1)}; if(h==null||!h.trim().startsWith("WEBVTT")){Log.e("VTTParser","Bad Header: '$h'"); runOnUiThread { Toast.makeText(this,"Bad VTT Header",Toast.LENGTH_LONG).show() }; return emptyList()}; var l:String?; while(r.readLine().also{l=it}!=null){ val t=l?.trim()?:""; if(t.isEmpty()||t.startsWith("NOTE")){continue}; if(t.contains("-->")){parseTimeAndTextVtt(t,r,c)}else{Log.w("VTTParser","Skip line: $t")}} }catch(e:Exception){Log.e("VTTParser","Parse VTT Error",e); runOnUiThread { Toast.makeText(this,"VTT Process Error",Toast.LENGTH_SHORT).show() }}finally{try{r.close()}catch(e:Exception){}}; return c.sortedBy{it.startTimeMs}}
-    private fun parseTimeAndTextVtt(tL: String, r: BufferedReader, c: MutableList<SubtitleCue>) { try { val t=tL.split("-->"); if(t.size<2){Log.w("VTTParser","Bad time: $tL"); return}; val s=timeToMillis(t[0].trim()); val eS=t[1].trim().split(Regex("\\s+"))[0]; val e=timeToMillis(eS); val b=StringBuilder(); var x:String?=r.readLine(); while(x!=null&&x.isNotBlank()){if(b.isNotEmpty())b.append("\n"); b.append(x); x=r.readLine()}; if(s!=null&&e!=null&&b.isNotEmpty()){if(e>s){c.add(SubtitleCue(s,e,b.toString()))}else{Log.w("VTTParser","End<=Start: $tL")}}else{Log.w("VTTParser","Bad cue: $tL")}}catch(e:Exception){Log.e("VTTParser","Parse cue error: $tL", e)}}
-
-    // --- SRT Parsing Logic ---
-    private fun parseSrt(inputStream: InputStream): List<SubtitleCue> { val c=mutableListOf<SubtitleCue>(); val r=inputStream.bufferedReader(Charsets.UTF_8); try { var l: String?; while (r.readLine().also { l = it } != null) { val tL = l?.trim(); if (tL.isNullOrEmpty()) continue; if (tL.toIntOrNull() != null) { val timeL = r.readLine()?.trim(); if (timeL != null && timeL.contains("-->")) { val ts = timeL.split("-->"); if (ts.size >= 2) { val s = timeToMillis(ts[0].trim().replace(',', '.')); val eS = ts[1].trim().split(Regex("\\s+"))[0]; val e = timeToMillis(eS.replace(',', '.')); val b = StringBuilder(); var txtL: String? = r.readLine(); while (txtL != null && !txtL.isBlank()) { if (b.isNotEmpty()) b.append("\n"); b.append(txtL); txtL = r.readLine() }; if (txtL == null && b.isEmpty() && ts[0].trim().isNotEmpty()) { Log.w("SRTParser", "Malformed SRT end: $timeL") }; if (s != null && e != null && b.isNotEmpty() && e > s) { c.add(SubtitleCue(s, e, b.toString())) } else { Log.w("SRTParser", "Skip invalid SRT cue: $tL / $timeL") } } } } } } catch (e: Exception) { Log.e("SRTParser", "Parse SRT error", e); runOnUiThread { Toast.makeText(this, "SRT Parse Error", Toast.LENGTH_SHORT).show() } } finally { try { r.close() } catch (ioe: Exception) {} }; return c.sortedBy { it.startTimeMs } }
-
-    // --- Time Parsing Helper ---
-    private fun timeToMillis(t: String): Long? { try { val p=t.split(":"); val msS: String; val sS: String; val lP=p.last(); val dI=lP.indexOf('.'); if(dI!=-1){sS=lP.substring(0, dI); msS=lP.substring(dI+1)}else{ sS=lP; msS="0" }; val msDigits=msS.filter{it.isDigit()}; if(msDigits.isEmpty()){Log.w("TimeParser","Bad ms: $t"); return null}; val ms=msDigits.padEnd(3,'0').take(3).toLong(); if(sS.isEmpty()||sS.any{!it.isDigit()}){Log.w("TimeParser","Bad secs: $t"); return null}; val s=sS.toLong(); if(s<0||s>59){Log.w("TimeParser","Bad secs val: $t"); return null}; return when(p.size){3->{if(p[1].isEmpty()||p[1].any{!it.isDigit()}||p[0].isEmpty()||p[0].any{!it.isDigit()}){Log.w("TimeParser","Bad H/M: $t"); return null}; val m=p[1].toLong(); val h=p[0].toLong(); if(m<0||m>59){Log.w("TimeParser","Bad min val: $t"); return null}; (h*3600000+m*60000+s*1000+ms)}2->{if(p[0].isEmpty()||p[0].any{!it.isDigit()}){Log.w("TimeParser","Bad M: $t"); return null}; val m=p[0].toLong(); if(m<0||m>59){Log.w("TimeParser","Bad min val: $t"); return null}; (m*60000+s*1000+ms)}else->{Log.w("TimeParser","Bad colon#: $t"); null}}}catch(e:Exception){Log.e("TimeParser","Time parse err: $t",e); return null}}
+    private fun onSubtitleLoadFailed(error: Throwable, fileName: String) {
+        Log.e(TAG, "Load/parse error for $fileName", error)
+        when (error) {
+            is UnsupportedFormatException -> {
+                Toast.makeText(this, getString(R.string.toast_not_subtitle, fileName), Toast.LENGTH_LONG).show()
+                resetPlaybackStateOnError()
+                textViewFilePath.text = getString(R.string.file_label_unsupported, fileName)
+                return
+            }
+            is StreamUnavailableException ->
+                Toast.makeText(this, R.string.toast_stream_failed, Toast.LENGTH_LONG).show()
+            else -> {
+                val message = error.message ?: error.javaClass.simpleName
+                Toast.makeText(this, getString(R.string.toast_load_error, message), Toast.LENGTH_LONG).show()
+            }
+        }
+        resetPlaybackStateOnError()
+    }
 
     // --- Overlay Permission and Service Handling ---
+
+    /** Show or hide the floating overlay, tearing the service down when it is switched off. */
+    private fun setOverlayShown(shown: Boolean) {
+        isOverlayUIShown = shown
+        updateOverlayButtonState()
+        if (shown) {
+            Log.d(TAG, "Overlay ON")
+            Toast.makeText(this, R.string.toast_overlay_shown, Toast.LENGTH_SHORT).show()
+            handleLaunchOverlayClick()
+            sendSubtitleUpdate(currentCaptionText())
+        } else {
+            Log.d(TAG, "Overlay OFF")
+            Toast.makeText(this, R.string.toast_overlay_hidden, Toast.LENGTH_SHORT).show()
+            sendSubtitleUpdate("")
+            stopOverlayService()
+        }
+    }
+
+    private fun updateOverlayButtonState() {
+        buttonLaunchOverlay.setText(if (isOverlayUIShown) R.string.hide_overlay else R.string.show_overlay)
+    }
+
     private fun handleLaunchOverlayClick() { Log.d(TAG, "Ensuring overlay service started."); if (checkOverlayPermission()) startOverlayService() else requestOverlayPermission() }
     private fun checkOverlayPermission(): Boolean { val has = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(this) else true; Log.d(TAG, "Overlay perm status: $has"); return has }
-    private fun requestOverlayPermission() { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) { Log.d(TAG, "Requesting overlay perm."); Toast.makeText(this, "Need 'Draw over apps' permission.", Toast.LENGTH_LONG).show(); val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")); try { overlayPermissionLauncher.launch(i) } catch (e: Exception) { Log.e(TAG, "Can't launch overlay settings", e); Toast.makeText(this, "Can't open perm settings.", Toast.LENGTH_SHORT).show() } } }
-    private fun startOverlayService() { if (!checkOverlayPermission()) { Log.w(TAG, "Start service denied (no perm)"); requestOverlayPermission(); return }; Log.d(TAG, "Starting OverlayService..."); val i = Intent(this, OverlayService::class.java); try { startService(i); sendStyleUpdate() } catch (e: Exception) { Log.e(TAG, "Can't start OverlayService", e); Toast.makeText(this, "Failed to start overlay.", Toast.LENGTH_SHORT).show() } }
-    private fun stopOverlayService() { Log.d(TAG, "Stopping OverlayService..."); val i = Intent(this, OverlayService::class.java); stopService(i) }
-    private fun sendSubtitleUpdate(text: String) { val textToSend = if (isOverlayUIShown) text else ""; if (textToSend.isNotBlank()) { Log.d(TAG, "Broadcasting update: '$textToSend'") } else { Log.d(TAG, "Broadcasting empty subtitle update.") }; val i = Intent(ACTION_UPDATE_SUBTITLE_LOCAL).apply { putExtra(EXTRA_SUBTITLE_TEXT_LOCAL, textToSend) }; LocalBroadcastManager.getInstance(this).sendBroadcast(i) }
+    private fun requestOverlayPermission() { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) { Log.d(TAG, "Requesting overlay perm."); Toast.makeText(this, R.string.toast_overlay_permission_needed, Toast.LENGTH_LONG).show(); val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")); try { overlayPermissionLauncher.launch(i) } catch (e: Exception) { Log.e(TAG, "Can't launch overlay settings", e); Toast.makeText(this, R.string.toast_overlay_settings_failed, Toast.LENGTH_SHORT).show() } } }
+    private fun startOverlayService() {
+        if (!checkOverlayPermission()) { Log.w(TAG, "Start service denied (no perm)"); requestOverlayPermission(); return }
+        Log.d(TAG, "Starting OverlayService...")
+        try {
+            startService(Intent(this, OverlayService::class.java))
+            lastSentCaption = null // fresh service — let the next update through
+            sendStyleUpdate()
+        } catch (e: Exception) {
+            Log.e(TAG, "Can't start OverlayService", e)
+            Toast.makeText(this, R.string.toast_overlay_start_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun stopOverlayService() {
+        Log.d(TAG, "Stopping OverlayService...")
+        stopService(Intent(this, OverlayService::class.java))
+        lastSentCaption = null
+    }
+
+    /**
+     * Push a caption to the overlay. Skipped when the text is unchanged — the playback loop ticks
+     * 20×/s and most ticks fall in the gap between cues, where the text is a constant "".
+     */
+    private fun sendSubtitleUpdate(text: String) {
+        val textToSend = if (isOverlayUIShown) text else ""
+        if (textToSend == lastSentCaption) return
+        lastSentCaption = textToSend
+        Log.d(TAG, "Broadcasting caption update: '$textToSend'")
+        val i = Intent(ACTION_UPDATE_SUBTITLE_LOCAL).apply { putExtra(EXTRA_SUBTITLE_TEXT_LOCAL, textToSend) }
+        LocalBroadcastManager.getInstance(this).sendBroadcast(i)
+    }
 
     /** Broadcast the current caption style so the floating overlay restyles live. */
     private fun sendStyleUpdate() {
@@ -347,7 +485,8 @@ class MainActivity : AppCompatActivity() {
         applyKeepScreenFlag()
 
         rebaseClock()
-        if (isOverlayUIShown) { val c = findCueForTime(pausedElapsedTimeMillis); sendSubtitleUpdate(c?.text ?: "") } else { sendSubtitleUpdate("") }
+        val cue = subtitleCues.getOrNull(findCueIndexForTime(pausedElapsedTimeMillis))
+        sendSubtitleUpdate(cue?.text ?: "")
         handler.post(updateRunnable)
     }
 
@@ -362,24 +501,28 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(updateRunnable)
     }
 
+    /** Enable/disable everything that only makes sense once a file is loaded. */
+    private fun setControlsEnabled(enabled: Boolean) {
+        buttonPlayPause.isEnabled = enabled
+        buttonReset.isEnabled = enabled
+        buttonLaunchOverlay.isEnabled = enabled
+        buttonPrevCue.isEnabled = enabled
+        buttonNextCue.isEnabled = enabled
+        seekButtons.forEach { it.isEnabled = enabled }
+        sliderPlayback.isEnabled = enabled
+    }
+
     private fun resetPlayback() {
         if (isPlaying) { handler.removeCallbacks(updateRunnable); isPlaying = false }
         pausedElapsedTimeMillis = 0L
         startTimeNanos = 0L
         currentCueIndex = -1
-        isOverlayUIShown = true // Reset overlay visibility state
-        setCaptionText("[Select VTT / SRT File]") // Updated default text
+        val cuesLoaded = subtitleCues.isNotEmpty()
+        setCaptionText(getString(if (cuesLoaded) R.string.caption_ready else R.string.caption_select_file))
         textViewCurrentTime.text = formatTime(0)
         setPlayButtonState(false) // Set icon to Play
-        val cuesLoaded = subtitleCues.isNotEmpty()
-        buttonPlayPause.isEnabled = cuesLoaded
-        buttonReset.isEnabled = cuesLoaded
-        buttonLaunchOverlay.isEnabled = cuesLoaded
-        buttonPrevCue.isEnabled = cuesLoaded
-        buttonNextCue.isEnabled = cuesLoaded
-        seekButtons.forEach { it.isEnabled = cuesLoaded }
+        setControlsEnabled(cuesLoaded)
         sliderPlayback.value = 0.0f // Reset Slider value
-        sliderPlayback.isEnabled = cuesLoaded
         sendSubtitleUpdate("") // Clear the overlay text
 
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -387,14 +530,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resetPlaybackStateOnError() {
-        subtitleCues = emptyList(); selectedFileUri = null
-        buttonPlayPause.isEnabled = false; buttonReset.isEnabled = false; buttonLaunchOverlay.isEnabled = false
-        buttonPrevCue.isEnabled = false; buttonNextCue.isEnabled = false
-        seekButtons.forEach { it.isEnabled = false }
+        subtitleCues = emptyList()
+        selectedFileUri = null
+        durationMs = 0L
+        currentCueIndex = -1
+        setControlsEnabled(false)
         sliderPlayback.value = 0.0f // Reset Slider value
-        sliderPlayback.isEnabled = false
-        isOverlayUIShown = true; setCaptionText("[Error loading file]"); textViewCurrentTime.text = formatTime(0)
-        if (!textViewFilePath.text.startsWith("File:")) { textViewFilePath.text = "No file or error" }
+        setCaptionText(getString(R.string.caption_error))
+        textViewCurrentTime.text = formatTime(0)
+        // textViewFilePath is left alone: every caller has already set it to name the file.
         sendSubtitleUpdate("")
 
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -404,56 +548,57 @@ class MainActivity : AppCompatActivity() {
     private fun skipToCue(delta: Int) {
         if (subtitleCues.isEmpty()) return
         val now = if (isPlaying) currentMediaMs() else pausedElapsedTimeMillis
+        // Both directions are derived from the current position rather than a stored index, so
+        // skipping stays correct after a slider drag or a seek button.
         val target = if (delta > 0) {
-            // Next: first cue that starts strictly after current position
-            subtitleCues.indexOfFirst { it.startTimeMs > now }.takeIf { it >= 0 } ?: return
+            subtitleCues.indexOfFirst { it.startTimeMs > now }
         } else {
-            // Prev: step back by index
-            when {
-                currentCueIndex < 0 -> 0
-                else -> (currentCueIndex - 1).coerceAtLeast(0)
-            }
+            // Inside a cue, step to the one before it; in a gap, jump back to the cue that just
+            // played. Deriving this from `now` alone would stick: seeking to a cue's start leaves
+            // the clock just past that start, so it would keep resolving to the same cue.
+            val inCue = findCueIndexForTime(now)
+            if (inCue >= 0) inCue - 1 else subtitleCues.indexOfLast { it.startTimeMs < now }
         }
-        currentCueIndex = target
-        pausedElapsedTimeMillis = subtitleCues[target].startTimeMs
-        textViewCurrentTime.text = formatTime(pausedElapsedTimeMillis)
-        val cue = subtitleCues[target]
-        setCaptionText(cue.text)
-        sendSubtitleUpdate(cue.text)
-        rebaseClock()
-        val sliderVal = pausedElapsedTimeMillis.toFloat().coerceIn(sliderPlayback.valueFrom, sliderPlayback.valueTo)
-        if (!sliderPlayback.isPressed) sliderPlayback.value = sliderVal
-        if (!isPlaying) setPlayButtonState(false)
+        if (target < 0) return
+        seekTo(subtitleCues[target].startTimeMs, target)
     }
 
     private fun seekBy(deltaMs: Long) {
         if (subtitleCues.isEmpty()) return
         val now = if (isPlaying) currentMediaMs() else pausedElapsedTimeMillis
-        val target = (now + deltaMs).coerceIn(0L, sliderPlayback.valueTo.toLong())
-        pausedElapsedTimeMillis = target
-        textViewCurrentTime.text = formatTime(target)
-        val cue = findCueForTime(target)
-        val cueText = cue?.text ?: ""
+        seekTo((now + deltaMs).coerceIn(0L, durationMs))
+    }
+
+    /**
+     * Move the playback clock to [targetMs] and refresh every view that reflects position.
+     * [cueIndex] is the already-known cue at that position, or null to look it up.
+     */
+    private fun seekTo(targetMs: Long, cueIndex: Int? = null) {
+        pausedElapsedTimeMillis = targetMs
+        currentCueIndex = cueIndex ?: findCueIndexForTime(targetMs)
+        textViewCurrentTime.text = formatTime(targetMs)
+        val cueText = subtitleCues.getOrNull(currentCueIndex)?.text ?: ""
         setCaptionText(cueText)
         sendSubtitleUpdate(cueText)
         rebaseClock()
         if (!sliderPlayback.isPressed) {
-            sliderPlayback.value = target.toFloat().coerceIn(sliderPlayback.valueFrom, sliderPlayback.valueTo)
+            sliderPlayback.value = targetMs.toFloat()
+                .coerceIn(sliderPlayback.valueFrom, sliderPlayback.valueTo)
         }
         if (!isPlaying) setPlayButtonState(false)
     }
 
     // Helper function to change Play/Pause button icon and text (both windowed + fullscreen)
     private fun setPlayButtonState(playing: Boolean) {
-        val label = if (playing) "Pause" else "Play"
-        val icon = ContextCompat.getDrawable(this, if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow)
+        val label = getString(if (playing) R.string.pause else R.string.play)
+        val iconRes = if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow
         buttonPlayPause.text = label
-        buttonPlayPause.icon = icon
-        if (::buttonFsPlayPause.isInitialized) {
-            buttonFsPlayPause.text = label
-            buttonFsPlayPause.icon = ContextCompat.getDrawable(this, if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow)
-        }
+        buttonPlayPause.icon = ContextCompat.getDrawable(this, iconRes)
+        buttonFsPlayPause.text = label
+        buttonFsPlayPause.icon = ContextCompat.getDrawable(this, iconRes)
     }
+
+    private fun currentCaptionText(): String = textViewSubtitle.text.toString()
 
     /** Update the caption text in both the windowed view and the fullscreen view. */
     private fun setCaptionText(text: String) {
@@ -479,35 +624,35 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            val activeCue = findCueForTime(elapsedMillis)
-            if (activeCue != null) currentCueIndex = subtitleCues.indexOf(activeCue)
-            val newText = activeCue?.text ?: ""
-            var textChanged = false
-            if (textViewSubtitle.text != newText) { setCaptionText(newText); textChanged = true }
-            if (textChanged || (activeCue == null && newText == "")) { sendSubtitleUpdate(newText) }
+            if (subtitleCues.isEmpty()) { pausePlayback(); sendSubtitleUpdate(""); return } // Safety check
 
-            if (subtitleCues.isNotEmpty()) {
-                val lastCueEndTime = subtitleCues.last().endTimeMs + postRollMs
-                if (elapsedMillis >= lastCueEndTime) {
-                    // Call pausePlayback first to handle flags/state/button icon
-                    pausePlayback()
-                    // Set final UI state after pausing
-                    textViewCurrentTime.text = formatTime(lastCueEndTime)
-                    if (!sliderPlayback.isPressed) { sliderPlayback.value = sliderPlayback.valueTo }
-                    setCaptionText("[Playback Finished]")
-                    sendSubtitleUpdate("[Playback Finished]")
-                    return // Stop runnable
-                }
-            } else { pausePlayback(); sendSubtitleUpdate(""); return } // Safety check
+            currentCueIndex = findCueIndexForTime(elapsedMillis)
+            val newText = subtitleCues.getOrNull(currentCueIndex)?.text ?: ""
+            if (textViewSubtitle.text.toString() != newText) setCaptionText(newText)
+            sendSubtitleUpdate(newText) // no-ops unless the text actually changed
+
+            val endOfPlayback = durationMs + postRollMs
+            if (elapsedMillis >= endOfPlayback) {
+                // Call pausePlayback first to handle flags/state/button icon
+                pausePlayback()
+                // Set final UI state after pausing
+                textViewCurrentTime.text = formatTime(endOfPlayback)
+                if (!sliderPlayback.isPressed) { sliderPlayback.value = sliderPlayback.valueTo }
+                val finished = getString(R.string.caption_finished)
+                setCaptionText(finished)
+                sendSubtitleUpdate(finished)
+                return // Stop runnable
+            }
             handler.postDelayed(this, 50) // Update ~20 times per second
         }
     }
 
     // --- Find Cue Logic (with pre-roll / post-roll padding) ---
-    private fun findCueForTime(elapsedMillis: Long): SubtitleCue? {
+    /** Index of the cue active at [elapsedMillis] once padding is applied, or -1 if none. */
+    private fun findCueIndexForTime(elapsedMillis: Long): Int {
         val pre = preRollMs
         val post = postRollMs
-        return subtitleCues.find { c ->
+        return subtitleCues.indexOfFirst { c ->
             elapsedMillis >= (c.startTimeMs - pre) && elapsedMillis < (c.endTimeMs + post)
         }
     }
@@ -586,22 +731,27 @@ class MainActivity : AppCompatActivity() {
         val buttonDone = view.findViewById<MaterialButton>(R.id.buttonSettingsDone)
 
         // Text size
+        fun sizeLabel(value: Float) =
+            getString(R.string.label_with_sp, getString(R.string.setting_text_size), value.toInt())
+        fun speedLabel(value: Float) =
+            getString(R.string.label_with_speed, getString(R.string.setting_playback_speed), value.toString())
+
         sliderTextSize.value = captionTextSizeSp.coerceIn(AppSettings.MIN_TEXT_SIZE, AppSettings.MAX_TEXT_SIZE)
-        labelTextSize.text = "${getString(R.string.setting_text_size)} (${sliderTextSize.value.toInt()}sp)"
+        labelTextSize.text = sizeLabel(sliderTextSize.value)
         sliderTextSize.addOnChangeListener { _, value, _ ->
             captionTextSizeSp = value
-            labelTextSize.text = "${getString(R.string.setting_text_size)} (${value.toInt()}sp)"
+            labelTextSize.text = sizeLabel(value)
             applyCaptionStyle(); sendStyleUpdate()
         }
 
         // Playback speed (capture position under old speed before applying)
         sliderSpeed.value = playbackSpeed.coerceIn(AppSettings.MIN_SPEED, AppSettings.MAX_SPEED)
-        labelSpeed.text = "${getString(R.string.setting_playback_speed)} (${sliderSpeed.value}x)"
+        labelSpeed.text = speedLabel(sliderSpeed.value)
         sliderSpeed.addOnChangeListener { _, value, _ ->
             if (isPlaying) { pausedElapsedTimeMillis = currentMediaMs() }
             playbackSpeed = value
             if (isPlaying) { rebaseClock() }
-            labelSpeed.text = "${getString(R.string.setting_playback_speed)} (${value}x)"
+            labelSpeed.text = speedLabel(value)
         }
 
         // Keep screen awake
@@ -611,20 +761,24 @@ class MainActivity : AppCompatActivity() {
             applyKeepScreenFlag()
         }
 
+        fun rollLabel(labelRes: Int, millis: Float) = getString(
+            R.string.label_with_seconds, getString(labelRes), "%.1f".format(millis / 1000f)
+        )
+
         // Pre-roll
         sliderPreRoll.value = preRollMs.toFloat().coerceIn(0f, AppSettings.MAX_ROLL_MS.toFloat())
-        labelPreRoll.text = "${getString(R.string.setting_pre_roll)} (${"%.1f".format(sliderPreRoll.value / 1000f)}s)"
+        labelPreRoll.text = rollLabel(R.string.setting_pre_roll, sliderPreRoll.value)
         sliderPreRoll.addOnChangeListener { _, value, _ ->
             preRollMs = value.toLong()
-            labelPreRoll.text = "${getString(R.string.setting_pre_roll)} (${"%.1f".format(value / 1000f)}s)"
+            labelPreRoll.text = rollLabel(R.string.setting_pre_roll, value)
         }
 
         // Post-roll
         sliderPostRoll.value = postRollMs.toFloat().coerceIn(0f, AppSettings.MAX_ROLL_MS.toFloat())
-        labelPostRoll.text = "${getString(R.string.setting_post_roll)} (${"%.1f".format(sliderPostRoll.value / 1000f)}s)"
+        labelPostRoll.text = rollLabel(R.string.setting_post_roll, sliderPostRoll.value)
         sliderPostRoll.addOnChangeListener { _, value, _ ->
             postRollMs = value.toLong()
-            labelPostRoll.text = "${getString(R.string.setting_post_roll)} (${"%.1f".format(value / 1000f)}s)"
+            labelPostRoll.text = rollLabel(R.string.setting_post_roll, value)
         }
 
         // Time format
@@ -637,7 +791,7 @@ class MainActivity : AppCompatActivity() {
             val pos = if (subtitleCues.isNotEmpty()) {
                 if (isPlaying) currentMediaMs() else pausedElapsedTimeMillis
             } else sampleMs
-            textTimeFormatExample.text = "Current time: ${formatTime(pos)}"
+            textTimeFormatExample.text = getString(R.string.time_format_example, formatTime(pos))
         }
         refreshExample()
         radioGroupTimeFormat.setOnCheckedChangeListener { _, checkedId ->

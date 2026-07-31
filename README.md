@@ -49,10 +49,21 @@ There are two ways to get the app:
 
 1.  **Build from Source (Recommended for Developers):**
     * Clone this repository.
-    * Open the project in a recent version of Android Studio.
-    * Ensure the Material Components dependency (`implementation 'com.google.android.material:material:...'`) is present and synced.
-    * Build the project (`Build` > `Make Project`).
+    * Open the project in a recent version of Android Studio, or run `./gradlew assembleDebug`.
     * Run on an Android device or emulator (API 21+).
+    * Unit tests: `./gradlew testDebugUnitTest` (covers the VTT/SRT parsers).
+
+    Debug builds need no extra setup. **Signed release** builds additionally need these keys in
+    `local.properties` (gitignored — never commit them or the keystore):
+
+    ```properties
+    signing.storeFile=/absolute/path/to/keystore.jks
+    signing.storePassword=…
+    signing.keyAlias=…
+    signing.keyPassword=…
+    ```
+
+    Without them the release build is simply left unsigned; nothing else breaks.
 
 2.  **Download Pre-built APK (easiest):**
     * Go to the **[Releases page](../../releases/latest)** and download `app-release.apk`.

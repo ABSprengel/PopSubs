@@ -9,6 +9,14 @@ val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
+// Release signing credentials live in local.properties (gitignored). They are absent on a fresh
+// clone / CI, so the signing config is only created when all four keys are present — otherwise
+// every task, debug builds included, would fail at configuration time.
+val signingKeys = listOf(
+    "signing.storeFile", "signing.storePassword", "signing.keyAlias", "signing.keyPassword"
+)
+val hasSigningConfig = signingKeys.all { !(localProps[it] as String?).isNullOrBlank() }
+
 android {
     namespace = "com.example.simplevttplayer"
     compileSdk = 35
@@ -17,25 +25,34 @@ android {
         applicationId = "com.example.simplevttplayer"
         minSdk = 21
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = file(localProps["signing.storeFile"] as String)
-            storePassword = localProps["signing.storePassword"] as String
-            keyAlias = localProps["signing.keyAlias"] as String
-            keyPassword = localProps["signing.keyPassword"] as String
+        if (hasSigningConfig) {
+            create("release") {
+                storeFile = file(localProps["signing.storeFile"] as String)
+                storePassword = localProps["signing.storePassword"] as String
+                keyAlias = localProps["signing.keyAlias"] as String
+                keyPassword = localProps["signing.keyPassword"] as String
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (hasSigningConfig) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                logger.warn(
+                    "No signing.* keys in local.properties — release builds will be unsigned. " +
+                        "See README for the required keys."
+                )
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -49,6 +66,10 @@ android {
     kotlinOptions {
         jvmTarget = "11"
     }
+    testOptions {
+        // SubtitleParser calls android.util.Log; without this those stubs throw in JVM tests.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -59,7 +80,6 @@ dependencies {
     implementation(libs.androidx.activity)
     implementation(libs.androidx.constraintlayout)
     testImplementation(libs.junit)
-    implementation("com.google.android.material:material:1.11.0")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
