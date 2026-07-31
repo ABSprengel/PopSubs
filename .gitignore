@@ -1,12 +1,8 @@
 *.iml
 .gradle
 /local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
+# IDE state is per-machine; nothing in here belongs in the repo.
+/.idea
 .DS_Store
 /build
 /captures
@@ -17,3 +13,7 @@ CLAUDE.md
 
 *.jks
 *.keystore
+
+# Build outputs — releases are published as GitHub Release assets, not committed.
+/app/release
+/app/debug
