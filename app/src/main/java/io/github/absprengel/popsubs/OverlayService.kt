@@ -1,4 +1,4 @@
-package com.example.simplevttplayer
+package io.github.absprengel.popsubs
 
 import android.app.Service
 import android.widget.Toast
@@ -18,25 +18,25 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.localbroadcastmanager.content.LocalBroadcastManager // Use LocalBroadcastManager
-import com.example.simplevttplayer.AppSettings.captionTextSizeSp
-import com.example.simplevttplayer.AppSettings.captionTextColor
-import com.example.simplevttplayer.AppSettings.captionBoxColor
+import io.github.absprengel.popsubs.AppSettings.captionTextSizeSp
+import io.github.absprengel.popsubs.AppSettings.captionTextColor
+import io.github.absprengel.popsubs.AppSettings.captionBoxColor
 
 class OverlayService : Service() {
 
     companion object {
         // These constants MUST match the ones used in MainActivity
-        const val ACTION_UPDATE_SUBTITLE = "com.example.simplevttplayer.UPDATE_SUBTITLE"
+        const val ACTION_UPDATE_SUBTITLE = "io.github.absprengel.popsubs.UPDATE_SUBTITLE"
         const val EXTRA_SUBTITLE_TEXT = "subtitle_text"
         // Live caption styling broadcast
-        const val ACTION_UPDATE_STYLE = "com.example.simplevttplayer.UPDATE_STYLE"
+        const val ACTION_UPDATE_STYLE = "io.github.absprengel.popsubs.UPDATE_STYLE"
 
         /**
          * Sent by the service once it is up and listening, asking MainActivity to (re)send the
          * current caption + style. Service creation is dispatched through the main-thread queue,
          * so anything broadcast right after startService() would land before this receiver exists.
          */
-        const val ACTION_REQUEST_STATE = "com.example.simplevttplayer.REQUEST_STATE"
+        const val ACTION_REQUEST_STATE = "io.github.absprengel.popsubs.REQUEST_STATE"
         const val EXTRA_TEXT_SIZE = "text_size"
         const val EXTRA_TEXT_COLOR = "text_color"
         const val EXTRA_BOX_COLOR = "box_color"
@@ -55,7 +55,7 @@ class OverlayService : Service() {
             when (intent?.action) {
                 ACTION_UPDATE_SUBTITLE -> {
                     val subtitleText = intent.getStringExtra(EXTRA_SUBTITLE_TEXT) ?: ""
-                    Log.d(TAG, "Received subtitle broadcast: '$subtitleText'")
+                    logD(TAG) { "Received subtitle broadcast: '$subtitleText'" }
                     updateSubtitleText(subtitleText)
                 }
                 ACTION_UPDATE_STYLE -> {
@@ -75,7 +75,7 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        Log.d(TAG, "OverlayService onCreate")
+        logD(TAG) { "OverlayService onCreate" }
 
         try {
             // Inflate the overlay layout
@@ -109,13 +109,13 @@ class OverlayService : Service() {
 
             // Add the view to the window manager
             windowManager.addView(overlayView, params)
-            Log.d(TAG, "Overlay view added successfully.")
+            logD(TAG) { "Overlay view added successfully." }
 
             // Register the broadcast receiver using LocalBroadcastManager
             val filter = IntentFilter(ACTION_UPDATE_SUBTITLE)
             filter.addAction(ACTION_UPDATE_STYLE)
             LocalBroadcastManager.getInstance(this).registerReceiver(subtitleUpdateReceiver, filter)
-            Log.d(TAG, "SubtitleUpdateReceiver registered.")
+            logD(TAG) { "SubtitleUpdateReceiver registered." }
 
             // Now that we are listening, ask for the current caption/style.
             LocalBroadcastManager.getInstance(this).sendBroadcast(Intent(ACTION_REQUEST_STATE))
@@ -129,7 +129,7 @@ class OverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Log.d(TAG, "OverlayService onStartCommand Received")
+        logD(TAG) { "OverlayService onStartCommand Received" }
         // Service is started, view is managed in onCreate/onDestroy
         // START_NOT_STICKY: If the service is killed, don't restart it automatically
         return START_NOT_STICKY
@@ -137,16 +137,16 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        Log.d(TAG, "OverlayService onDestroy")
+        logD(TAG) { "OverlayService onDestroy" }
 
         // Remove the overlay view from the window
         try {
             // Check if overlayView has been initialized before trying to remove it
             if (::overlayView.isInitialized && overlayView.isAttachedToWindow) {
                 windowManager.removeView(overlayView)
-                Log.d(TAG, "Overlay view removed.")
+                logD(TAG) { "Overlay view removed." }
             } else {
-                Log.d(TAG, "Overlay view not attached or not initialized, no removal needed.")
+                logD(TAG) { "Overlay view not attached or not initialized, no removal needed." }
             }
         } catch (e: Exception) {
             // Catch errors during view removal (e.g., view already removed)
@@ -156,7 +156,7 @@ class OverlayService : Service() {
         // Unregister the broadcast receiver
         try {
             LocalBroadcastManager.getInstance(this).unregisterReceiver(subtitleUpdateReceiver)
-            Log.d(TAG, "SubtitleUpdateReceiver unregistered.")
+            logD(TAG) { "SubtitleUpdateReceiver unregistered." }
         } catch (e: IllegalArgumentException) {
             // Can happen if receiver wasn't registered successfully or already unregistered
             Log.w(TAG, "Receiver possibly already unregistered or not registered.", e)
@@ -184,14 +184,14 @@ class OverlayService : Service() {
                 // Hide the entire overlay view if the text is blank/empty
                 // Check current visibility to avoid redundant calls
                 if (overlayView.visibility != View.GONE) {
-                    Log.d(TAG, "Hiding overlay view (blank text received).")
+                    logD(TAG) { "Hiding overlay view (blank text received)." }
                     overlayView.visibility = View.GONE
                 }
             } else {
                 // Show the overlay view and set the text if text is not blank
                 // Check current visibility to avoid redundant calls
                 if (overlayView.visibility != View.VISIBLE) {
-                    Log.d(TAG, "Showing overlay view.")
+                    logD(TAG) { "Showing overlay view." }
                     overlayView.visibility = View.VISIBLE
                 }
                 textViewOverlaySubtitle.text = text

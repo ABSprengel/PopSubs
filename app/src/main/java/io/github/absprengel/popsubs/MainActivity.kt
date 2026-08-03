@@ -1,4 +1,4 @@
-package com.example.simplevttplayer
+package io.github.absprengel.popsubs
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -42,15 +42,15 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 
 // Settings accessors (extension properties on Context)
-import com.example.simplevttplayer.AppSettings.captionTextSizeSp
-import com.example.simplevttplayer.AppSettings.captionTextColor
-import com.example.simplevttplayer.AppSettings.captionBoxColor
-import com.example.simplevttplayer.AppSettings.playbackSpeed
-import com.example.simplevttplayer.AppSettings.keepScreenOn
-import com.example.simplevttplayer.AppSettings.preRollMs
-import com.example.simplevttplayer.AppSettings.postRollMs
-import com.example.simplevttplayer.AppSettings.fullscreenBgColor
-import com.example.simplevttplayer.AppSettings.timeFormatIndex
+import io.github.absprengel.popsubs.AppSettings.captionTextSizeSp
+import io.github.absprengel.popsubs.AppSettings.captionTextColor
+import io.github.absprengel.popsubs.AppSettings.captionBoxColor
+import io.github.absprengel.popsubs.AppSettings.playbackSpeed
+import io.github.absprengel.popsubs.AppSettings.keepScreenOn
+import io.github.absprengel.popsubs.AppSettings.preRollMs
+import io.github.absprengel.popsubs.AppSettings.postRollMs
+import io.github.absprengel.popsubs.AppSettings.fullscreenBgColor
+import io.github.absprengel.popsubs.AppSettings.timeFormatIndex
 
 class MainActivity : AppCompatActivity() {
 
@@ -59,6 +59,9 @@ class MainActivity : AppCompatActivity() {
         private const val ACTION_UPDATE_SUBTITLE_LOCAL = OverlayService.ACTION_UPDATE_SUBTITLE
         private const val EXTRA_SUBTITLE_TEXT_LOCAL = OverlayService.EXTRA_SUBTITLE_TEXT
         private val TAG: String = MainActivity::class.java.simpleName
+
+        private const val STATE_URI = "state_subtitle_uri"
+        private const val STATE_POSITION_MS = "state_position_ms"
     }
 
     private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
@@ -111,10 +114,20 @@ class MainActivity : AppCompatActivity() {
     /** Last caption text broadcast to the overlay, so we only broadcast on an actual change. */
     private var lastSentCaption: String? = null
 
+    /**
+     * The caption for the current position: cue text, or "" when no cue is active. Kept separately
+     * from the TextViews because those also carry status placeholders, which are not captions —
+     * see [setStatusText]. This is the single source of truth for what the overlay should show.
+     */
+    private var currentCueText: String = ""
+
+    /** Position to seek to once the restored file finishes parsing; see [onSaveInstanceState]. */
+    private var pendingRestorePositionMs: Long? = null
+
     /** The overlay service asks for the current state once its own receiver is live. */
     private val overlayStateRequestReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            Log.d(TAG, "Overlay requested current state.")
+            logD(TAG) { "Overlay requested current state." }
             sendStyleUpdate()
             lastSentCaption = null // force the caption through, unchanged or not
             sendSubtitleUpdate(currentCaptionText())
@@ -138,7 +151,7 @@ class MainActivity : AppCompatActivity() {
 
         overlayPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (checkOverlayPermission()) {
-                Log.d(TAG, "Overlay perm granted post-settings.")
+                logD(TAG) { "Overlay perm granted post-settings." }
                 startOverlayService()
             } else {
                 Log.w(TAG, "Overlay perm not granted post-settings.")
@@ -225,12 +238,46 @@ class MainActivity : AppCompatActivity() {
             overlayStateRequestReceiver, IntentFilter(OverlayService.ACTION_REQUEST_STATE)
         )
 
-        handleViewIntent(intent)
+        // A recreation the configChanges list does not cover (locale, dark mode, font scale)
+        // delivers the same ACTION_VIEW intent again. Reloading from the intent would drop the
+        // user back to 00:00, so a restored instance goes through the saved state instead, which
+        // carries the position with it.
+        val restoredUri = savedInstanceState?.getString(STATE_URI)
+        if (restoredUri != null) {
+            pendingRestorePositionMs = savedInstanceState.getLong(STATE_POSITION_MS)
+            loadSubtitleFromUri(Uri.parse(restoredUri))
+        } else {
+            handleViewIntent(intent)
+        }
     }
 
     /**
-     * launchMode is standard, so a second file normally arrives as a fresh instance — but handle
-     * the reused-task case explicitly rather than silently ignoring the new file.
+     * Preserve the loaded file and the playback position across recreation. Nothing else here is
+     * worth restoring: playback always resumes paused, and everything user-configurable already
+     * lives in [AppSettings].
+     *
+     * The URI's read grant survives a configuration change, but not process death — a restore
+     * from Recents after the process was killed will fail the load and report it as such, which
+     * is the same outcome as reloading from the intent would have had.
+     */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        selectedFileUri?.let {
+            outState.putString(STATE_URI, it.toString())
+            outState.putLong(
+                STATE_POSITION_MS,
+                if (isPlaying) currentMediaMs() else pausedElapsedTimeMillis
+            )
+        }
+    }
+
+    /**
+     * launchMode is `singleTask`, so opening a second file always lands here rather than creating
+     * another instance. That matters beyond tidiness: two live instances both register
+     * [overlayStateRequestReceiver], so both answer the overlay's startup handshake, and the stale
+     * one — which has no file — would answer with an empty caption. Which reply won was decided by
+     * receiver registration order. Verified on a device: a file opened from a file manager while
+     * PopSubs was running really did produce a second instance.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -252,7 +299,7 @@ class MainActivity : AppCompatActivity() {
         stopOverlayService()
         // Ensure screen on flag is cleared if activity is destroyed
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        Log.d(TAG, "onDestroy: Stopped service & cleared keep screen on flag.")
+        logD(TAG) { "onDestroy: Stopped service & cleared keep screen on flag." }
     }
 
     // --- Slider Setup ---
@@ -266,12 +313,12 @@ class MainActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(slider: Slider) {
                 wasPlayingBeforeSeek = isPlaying
                 if (isPlaying) { pausePlayback() }
-                Log.d(TAG, "Slider touch started.")
+                logD(TAG) { "Slider touch started." }
             }
             @SuppressLint("RestrictedApi")
             override fun onStopTrackingTouch(slider: Slider) {
                 val seekToMillis = slider.value.toLong()
-                Log.d(TAG, "Seek finished via Slider at: $seekToMillis ms")
+                logD(TAG) { "Seek finished via Slider at: $seekToMillis ms" }
                 seekTo(seekToMillis)
                 if (wasPlayingBeforeSeek) { startPlayback() }
                 else { setPlayButtonState(false) } // Ensure icon is Play if not resuming
@@ -306,8 +353,8 @@ class MainActivity : AppCompatActivity() {
      * then apply the result back on the UI thread.
      */
     private fun loadAndParseSubtitleFile(uri: Uri, format: SubtitleParser.Format?, fileName: String) {
-        Log.d(TAG, "Loading subtitle file: $uri (format hint: $format)")
-        setCaptionText(getString(R.string.caption_loading))
+        logD(TAG) { "Loading subtitle file: $uri (format hint: $format)" }
+        setStatusText(getString(R.string.caption_loading))
         // Drop the previous file's state now: the load is async, and leaving the transport live
         // would let the user start playing cues that are about to be replaced.
         subtitleCues = emptyList()
@@ -361,10 +408,18 @@ class MainActivity : AppCompatActivity() {
         sliderPlayback.valueFrom = 0.0f
         sliderPlayback.valueTo = durationMs.toFloat()
         sliderPlayback.value = 0.0f
-        setCaptionText(getString(R.string.caption_ready))
+        setStatusText(getString(R.string.caption_ready))
         textViewCurrentTime.text = formatTime(0)
         setPlayButtonState(false)
         sendSubtitleUpdate("")
+
+        // Restoring after a recreation: the file is back, now put the position back too. Position 0
+        // needs no seek — and seeking there would replace the "[Ready to play]" placeholder with an
+        // empty caption, which looks like the file failed to load.
+        pendingRestorePositionMs?.let { position ->
+            pendingRestorePositionMs = null
+            if (position > 0L) seekTo(position.coerceIn(0L, durationMs))
+        }
     }
 
     private fun onSubtitleLoadFailed(error: Throwable, fileName: String) {
@@ -393,12 +448,12 @@ class MainActivity : AppCompatActivity() {
         isOverlayUIShown = shown
         updateOverlayButtonState()
         if (shown) {
-            Log.d(TAG, "Overlay ON")
+            logD(TAG) { "Overlay ON" }
             Toast.makeText(this, R.string.toast_overlay_shown, Toast.LENGTH_SHORT).show()
             handleLaunchOverlayClick()
             sendSubtitleUpdate(currentCaptionText())
         } else {
-            Log.d(TAG, "Overlay OFF")
+            logD(TAG) { "Overlay OFF" }
             Toast.makeText(this, R.string.toast_overlay_hidden, Toast.LENGTH_SHORT).show()
             sendSubtitleUpdate("")
             stopOverlayService()
@@ -409,12 +464,12 @@ class MainActivity : AppCompatActivity() {
         buttonLaunchOverlay.setText(if (isOverlayUIShown) R.string.hide_overlay else R.string.show_overlay)
     }
 
-    private fun handleLaunchOverlayClick() { Log.d(TAG, "Ensuring overlay service started."); if (checkOverlayPermission()) startOverlayService() else requestOverlayPermission() }
-    private fun checkOverlayPermission(): Boolean { val has = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(this) else true; Log.d(TAG, "Overlay perm status: $has"); return has }
-    private fun requestOverlayPermission() { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) { Log.d(TAG, "Requesting overlay perm."); Toast.makeText(this, R.string.toast_overlay_permission_needed, Toast.LENGTH_LONG).show(); val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")); try { overlayPermissionLauncher.launch(i) } catch (e: Exception) { Log.e(TAG, "Can't launch overlay settings", e); Toast.makeText(this, R.string.toast_overlay_settings_failed, Toast.LENGTH_SHORT).show() } } }
+    private fun handleLaunchOverlayClick() { logD(TAG) { "Ensuring overlay service started." }; if (checkOverlayPermission()) startOverlayService() else requestOverlayPermission() }
+    private fun checkOverlayPermission(): Boolean { val has = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(this) else true; logD(TAG) { "Overlay perm status: $has" }; return has }
+    private fun requestOverlayPermission() { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) { logD(TAG) { "Requesting overlay perm." }; Toast.makeText(this, R.string.toast_overlay_permission_needed, Toast.LENGTH_LONG).show(); val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")); try { overlayPermissionLauncher.launch(i) } catch (e: Exception) { Log.e(TAG, "Can't launch overlay settings", e); Toast.makeText(this, R.string.toast_overlay_settings_failed, Toast.LENGTH_SHORT).show() } } }
     private fun startOverlayService() {
         if (!checkOverlayPermission()) { Log.w(TAG, "Start service denied (no perm)"); requestOverlayPermission(); return }
-        Log.d(TAG, "Starting OverlayService...")
+        logD(TAG) { "Starting OverlayService..." }
         try {
             startService(Intent(this, OverlayService::class.java))
             lastSentCaption = null // fresh service — let the next update through
@@ -426,7 +481,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopOverlayService() {
-        Log.d(TAG, "Stopping OverlayService...")
+        logD(TAG) { "Stopping OverlayService..." }
         stopService(Intent(this, OverlayService::class.java))
         lastSentCaption = null
     }
@@ -439,7 +494,7 @@ class MainActivity : AppCompatActivity() {
         val textToSend = if (isOverlayUIShown) text else ""
         if (textToSend == lastSentCaption) return
         lastSentCaption = textToSend
-        Log.d(TAG, "Broadcasting caption update: '$textToSend'")
+        logD(TAG) { "Broadcasting caption update: '$textToSend'" }
         val i = Intent(ACTION_UPDATE_SUBTITLE_LOCAL).apply { putExtra(EXTRA_SUBTITLE_TEXT_LOCAL, textToSend) }
         LocalBroadcastManager.getInstance(this).sendBroadcast(i)
     }
@@ -486,6 +541,9 @@ class MainActivity : AppCompatActivity() {
 
         rebaseClock()
         val cue = subtitleCues.getOrNull(findCueIndexForTime(pausedElapsedTimeMillis))
+        // Also replaces any status placeholder still on screen ("[Ready to play]"): once playing,
+        // the views show captions, and updateRunnable only repaints when the cue text changes.
+        setCaptionText(cue?.text ?: "")
         sendSubtitleUpdate(cue?.text ?: "")
         handler.post(updateRunnable)
     }
@@ -518,7 +576,7 @@ class MainActivity : AppCompatActivity() {
         startTimeNanos = 0L
         currentCueIndex = -1
         val cuesLoaded = subtitleCues.isNotEmpty()
-        setCaptionText(getString(if (cuesLoaded) R.string.caption_ready else R.string.caption_select_file))
+        setStatusText(getString(if (cuesLoaded) R.string.caption_ready else R.string.caption_select_file))
         textViewCurrentTime.text = formatTime(0)
         setPlayButtonState(false) // Set icon to Play
         setControlsEnabled(cuesLoaded)
@@ -526,7 +584,7 @@ class MainActivity : AppCompatActivity() {
         sendSubtitleUpdate("") // Clear the overlay text
 
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        Log.d(TAG, "Playback reset, screen allowed to turn off.")
+        logD(TAG) { "Playback reset, screen allowed to turn off." }
     }
 
     private fun resetPlaybackStateOnError() {
@@ -534,15 +592,18 @@ class MainActivity : AppCompatActivity() {
         selectedFileUri = null
         durationMs = 0L
         currentCueIndex = -1
+        // Every failed load ends here — including the ones that never reach the parser. Drop any
+        // pending restore with it, or the position would be applied to whatever is opened next.
+        pendingRestorePositionMs = null
         setControlsEnabled(false)
         sliderPlayback.value = 0.0f // Reset Slider value
-        setCaptionText(getString(R.string.caption_error))
+        setStatusText(getString(R.string.caption_error))
         textViewCurrentTime.text = formatTime(0)
         // textViewFilePath is left alone: every caller has already set it to name the file.
         sendSubtitleUpdate("")
 
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        Log.d(TAG, "Error state reset, screen allowed to turn off.")
+        logD(TAG) { "Error state reset, screen allowed to turn off." }
     }
 
     private fun skipToCue(delta: Int) {
@@ -598,10 +659,22 @@ class MainActivity : AppCompatActivity() {
         buttonFsPlayPause.icon = ContextCompat.getDrawable(this, iconRes)
     }
 
-    private fun currentCaptionText(): String = textViewSubtitle.text.toString()
+    private fun currentCaptionText(): String = currentCueText
 
     /** Update the caption text in both the windowed view and the fullscreen view. */
     private fun setCaptionText(text: String) {
+        currentCueText = text
+        textViewSubtitle.text = text
+        textViewFullscreenSubtitle.text = text
+    }
+
+    /**
+     * Show an app-status placeholder ("[Ready to play]", "[Loading…]", …) in the in-app views.
+     * Status is not caption content, so it never reaches the floating overlay: while a placeholder
+     * is on screen there is no caption to show, and the overlay stays empty.
+     */
+    private fun setStatusText(text: String) {
+        currentCueText = ""
         textViewSubtitle.text = text
         textViewFullscreenSubtitle.text = text
     }
@@ -628,7 +701,7 @@ class MainActivity : AppCompatActivity() {
 
             currentCueIndex = findCueIndexForTime(elapsedMillis)
             val newText = subtitleCues.getOrNull(currentCueIndex)?.text ?: ""
-            if (textViewSubtitle.text.toString() != newText) setCaptionText(newText)
+            if (currentCueText != newText) setCaptionText(newText)
             sendSubtitleUpdate(newText) // no-ops unless the text actually changed
 
             val endOfPlayback = durationMs + postRollMs
@@ -638,9 +711,8 @@ class MainActivity : AppCompatActivity() {
                 // Set final UI state after pausing
                 textViewCurrentTime.text = formatTime(endOfPlayback)
                 if (!sliderPlayback.isPressed) { sliderPlayback.value = sliderPlayback.valueTo }
-                val finished = getString(R.string.caption_finished)
-                setCaptionText(finished)
-                sendSubtitleUpdate(finished)
+                setStatusText(getString(R.string.caption_finished))
+                sendSubtitleUpdate("")
                 return // Stop runnable
             }
             handler.postDelayed(this, 50) // Update ~20 times per second
@@ -648,12 +720,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     // --- Find Cue Logic (with pre-roll / post-roll padding) ---
-    /** Index of the cue active at [elapsedMillis] once padding is applied, or -1 if none. */
+    /**
+     * Index of the cue active at [elapsedMillis] once padding is applied, or -1 if none.
+     *
+     * A genuinely active cue always wins. Post-roll only fills the silence *after* a cue, and is
+     * checked second: folding it into one pass would let a cue lingering in its post-roll outrank
+     * the next cue that has already started, hiding it until the linger expired — and hiding a
+     * short cue completely.
+     */
     private fun findCueIndexForTime(elapsedMillis: Long): Int {
         val pre = preRollMs
+        val active = subtitleCues.indexOfFirst { c ->
+            elapsedMillis >= (c.startTimeMs - pre) && elapsedMillis < c.endTimeMs
+        }
+        if (active >= 0) return active
+
+        // Nothing active: keep the most recent cue up for its post-roll, so the overlay does not
+        // flicker off and on across short gaps.
         val post = postRollMs
-        return subtitleCues.indexOfFirst { c ->
-            elapsedMillis >= (c.startTimeMs - pre) && elapsedMillis < (c.endTimeMs + post)
+        return subtitleCues.indexOfLast { c ->
+            elapsedMillis >= c.endTimeMs && elapsedMillis < (c.endTimeMs + post)
         }
     }
 

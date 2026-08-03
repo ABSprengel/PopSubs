@@ -1,4 +1,4 @@
-package com.example.simplevttplayer
+package io.github.absprengel.popsubs
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -29,7 +29,10 @@ object AppSettings {
     const val DEFAULT_SPEED = 1.0f
     const val DEFAULT_KEEP_SCREEN_ON = true
     const val DEFAULT_PRE_ROLL = 0L
-    const val DEFAULT_POST_ROLL = 0L
+    // Non-zero on purpose: with no post-roll the floating overlay disappears and reappears in
+    // every gap between cues, which reads as flicker. 0.7s covers the short gaps typical of
+    // dialogue without noticeably outstaying a cue. Users can still set it to 0.
+    const val DEFAULT_POST_ROLL = 700L
     val DEFAULT_FULLSCREEN_BG = Color.BLACK
 
     // Bounds used by the settings sliders.

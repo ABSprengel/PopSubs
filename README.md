@@ -71,6 +71,11 @@ There are two ways to get the app:
     * On your Android device, open the downloaded file to install it.
     * If prompted, enable **"Install from unknown sources"** (or *"Install unknown apps"*) for your browser/file manager in Settings → Security.
 
+    > **Upgrading from v1.2 or earlier:** the app's package name changed from
+    > `com.example.simplevttplayer` to `io.github.absprengel.popsubs`, so Android treats the new
+    > build as a different app and will not upgrade the old one in place. **Uninstall the old
+    > PopSubs first.** Your settings are stored per-package and do not carry over.
+
 ## Usage
 
 1.  Launch PopSubs, or tap a `.vtt` / `.srt` file in your file manager to open it directly.
@@ -85,6 +90,13 @@ There are two ways to get the app:
 * Playback is simulated; **not** synchronized with external video/audio players.
 * Basic error handling for malformed files.
 * Overlay cannot be repositioned, and fullscreen backgrounds are solid colors only.
+* The floating overlay is not guaranteed to survive while you are in another app. It runs as an
+  ordinary background service, which Android is free to stop under its background execution
+  limits — measured on a test device, it was stopped roughly a minute after PopSubs was
+  backgrounded. Bringing PopSubs to the foreground and toggling the overlay again brings it back.
+* The overlay hides itself whenever no caption is active. Long silences therefore make it vanish
+  and reappear; raising the **post-roll** padding in Settings bridges the short gaps (it defaults
+  to 0.7 s for that reason).
 
 ## License
 

@@ -18,11 +18,11 @@ val signingKeys = listOf(
 val hasSigningConfig = signingKeys.all { !(localProps[it] as String?).isNullOrBlank() }
 
 android {
-    namespace = "com.example.simplevttplayer"
+    namespace = "io.github.absprengel.popsubs"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.simplevttplayer"
+        applicationId = "io.github.absprengel.popsubs"
         minSdk = 21
         targetSdk = 35
         versionCode = 3
@@ -58,6 +58,11 @@ android {
                 "proguard-rules.pro"
             )
         }
+    }
+    buildFeatures {
+        // logD() in Logging.kt gates debug logging on BuildConfig.DEBUG. AGP 8 no longer
+        // generates BuildConfig unless this is asked for explicitly.
+        buildConfig = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

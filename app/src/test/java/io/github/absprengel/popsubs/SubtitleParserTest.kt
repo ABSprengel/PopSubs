@@ -1,4 +1,4 @@
-package com.example.simplevttplayer
+package io.github.absprengel.popsubs
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

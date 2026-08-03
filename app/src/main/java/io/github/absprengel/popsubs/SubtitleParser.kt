@@ -1,4 +1,4 @@
-package com.example.simplevttplayer
+package io.github.absprengel.popsubs
 
 import android.util.Log
 import java.io.BufferedReader
