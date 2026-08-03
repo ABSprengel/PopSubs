@@ -49,9 +49,10 @@ There are two ways to get the app:
 
 1.  **Build from Source (Recommended for Developers):**
     * Clone this repository.
-    * Open the project in a recent version of Android Studio, or run `./gradlew assembleDebug`.
+    * Open the project in a recent version of Android Studio, or run `sh gradlew assembleDebug`
+      (the checked-in `gradlew` is not marked executable, so invoke it via `sh`).
     * Run on an Android device or emulator (API 21+).
-    * Unit tests: `./gradlew testDebugUnitTest` (covers the VTT/SRT parsers).
+    * Unit tests: `sh gradlew testDebugUnitTest` (covers the VTT/SRT parsers).
 
     Debug builds need no extra setup. **Signed release** builds additionally need these keys in
     `local.properties` (gitignored — never commit them or the keystore):
