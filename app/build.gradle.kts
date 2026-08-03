@@ -34,7 +34,10 @@ android {
     signingConfigs {
         if (hasSigningConfig) {
             create("release") {
-                storeFile = file(localProps["signing.storeFile"] as String)
+                // Resolved against the repo root, not the app module: local.properties lives at
+                // the root, so a relative path in it should mean what it looks like it means.
+                // Absolute paths are unaffected.
+                storeFile = rootProject.file(localProps["signing.storeFile"] as String)
                 storePassword = localProps["signing.storePassword"] as String
                 keyAlias = localProps["signing.keyAlias"] as String
                 keyPassword = localProps["signing.keyPassword"] as String
