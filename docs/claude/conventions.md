@@ -1,0 +1,40 @@
+# Conventions / gotchas
+
+Each of these exists because the alternative broke something. Changing one should be deliberate.
+
+- **Both** parsers must strip the UTF-8 BOM (`"﻿"`) — it is not stripped by `BufferedReader`, and
+  leaving it in made SRT's leading index read as `"﻿1"`, silently dropping the whole first cue.
+  There are regression tests for this; keep them passing.
+- Keep-screen-on is gated by the `keepScreenOn` setting via `applyKeepScreenFlag()` — do not
+  re-add unconditional `FLAG_KEEP_SCREEN_ON`.
+- Overlay ↔ activity communication is `LocalBroadcastManager` only (actions on `OverlayService`).
+  `sendSubtitleUpdate()` de-duplicates against `lastSentCaption` — the playback loop calls it 20×/s
+  and most ticks carry the same text. Reset `lastSentCaption` whenever the service restarts.
+- **Startup handshake:** `Service.onCreate` is dispatched through the main-thread queue, so anything
+  broadcast right after `startService()` arrives *before* `OverlayService` has registered its
+  receiver and is lost. The service therefore broadcasts `ACTION_REQUEST_STATE` once it is
+  listening, and `MainActivity.overlayStateRequestReceiver` replies with the style + current
+  caption. Don't rely on a post-`startService()` broadcast landing on its own.
+- **One activity instance, always.** `MainActivity` is `launchMode="singleTask"`. Two live
+  instances both register `overlayStateRequestReceiver` and both answer the handshake, the stale
+  one with an empty caption — the overlay then shows whichever reply landed last. Don't relax the
+  launch mode; route second files through `onNewIntent`.
+- **Captions and status placeholders are different things.** `setCaptionText()` is for real cue
+  text and updates `currentCueText`, which is what the overlay mirrors. `setStatusText()` is for
+  `[Ready to play]` / `[Loading…]` / `[Playback finished]` / `[Error loading file]`: in-app views
+  only, and it clears `currentCueText`. Never read the caption back out of `textViewSubtitle` —
+  that is the bug this replaced.
+- **Debug logging goes through `logD(TAG) { … }`** (`Logging.kt`), not `Log.d`. Release builds have
+  `isMinifyEnabled = false`, so there is no ProGuard pass to strip logs, and the playback loop runs
+  20×/s. `Log.w`/`Log.e` on real error paths stay as they are. This is why
+  `buildFeatures { buildConfig = true }` is set — AGP 8 does not generate `BuildConfig` otherwise.
+- **The playback position survives recreation.** `onSaveInstanceState` carries the file URI and
+  position; `onCreate` restores through that path instead of re-reading the `ACTION_VIEW` intent.
+  If you add state worth keeping across a locale/dark-mode/font-scale change, it goes there.
+- `isOverlayUIShown` starts **false** and tracks whether an overlay is actually up; toggling it off
+  stops the service. Keep the flag and the real service state in agreement.
+- New user-facing strings go in `res/values/strings.xml` (don't hardcode in layouts).
+- All position changes go through `seekTo()` — see
+  [architecture.md](architecture.md#playback-clock-important).
+- Keep `android:configChanges` on `MainActivity` — see
+  [architecture.md](architecture.md#fullscreen-mode).

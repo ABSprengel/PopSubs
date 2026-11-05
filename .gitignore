@@ -9,7 +9,6 @@
 .externalNativeBuild
 .cxx
 local.properties
-CLAUDE.md
 
 *.jks
 *.keystore
@@ -17,3 +16,37 @@ CLAUDE.md
 # Build outputs — releases are published as GitHub Release assets, not committed.
 /app/release
 /app/debug
+
+# Local by name: anything not meant to be shared
+*.local.*
+
+# claude: runtime state; the rest of .claude/ is tracked
+**/.claude/.cc-writes/
+**/.claude/worktrees/
+**/.claude/checkpoints/
+**/.claude/mailbox/
+**/.claude/routines/.state/
+**/.claude/agent-memory-local
+**/.claude/agent-registry.json
+**/.claude/assistant-daemon-state.json
+**/.claude/first-run
+**/.claude/scheduled_tasks.json
+**/.claude/scheduled_tasks.lock
+
+# claude: empty stand-ins from the sandbox; real directories stay visible
+**/.claude/agents
+!**/.claude/agents/
+**/.claude/commands
+!**/.claude/commands/
+**/.claude/hooks
+!**/.claude/hooks/
+**/.claude/output-styles
+!**/.claude/output-styles/
+**/.claude/routines
+!**/.claude/routines/
+**/.claude/skills
+!**/.claude/skills/
+**/.claude/workflows
+!**/.claude/workflows/
+**/.claude/launch.json
+**/.claude/loop.md
