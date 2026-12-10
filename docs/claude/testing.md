@@ -58,6 +58,15 @@ cover both:
   The only thing that works is leaving the sandbox — see below.
 - **Gradle is filesystem, not network**, and it is solved — builds now run fully sandboxed. See
   below for what it took.
+- **A sandboxed Gradle cannot download anything, and `sandbox.network.allowedDomains` does not
+  change that.** The sandbox's egress goes through a proxy announced in the `*_PROXY` variables,
+  which the JVM ignores; Gradle resolves DNS directly and gets no answer. Measured 2026-12-10 in one
+  sandboxed call: `curl` to `repo.maven.apache.org` through the proxy got 200 with that host allowed,
+  while `getent hosts` found nothing. A missing dependency fails as `Could not GET … >
+  repo.maven.apache.org` — a DNS failure, not a refused host. Fetch it once outside the sandbox
+  (`sh gradlew testDebugUnitTest`, then `sh gradlew --stop`); the cache serves sandboxed builds
+  afterwards. Not tried: passing the proxy to Gradle as `-Dhttps.proxyHost`/`Port`, which would also
+  need its per-session credentials.
 
 ### The `excludedCommands` exclusion (2026-08-03)
 
