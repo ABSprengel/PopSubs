@@ -17,9 +17,6 @@ Waydroid answered more than expected, but these still need real hardware or a ne
 
 ## 2. Optional cleanups (low priority, no rush)
 
-- **`isFullscreen` is not restored.** `onSaveInstanceState` carries the file URI and position but not
-  the fullscreen flag, so a locale/dark-mode/font-scale change drops the user back to the windowed
-  view. One more boolean, plus re-entering fullscreen after the restore completes.
 - **Repo size.** ~4.8 MB of old release-APK blobs (×3 commits) remain in history. Shrinking it
   needs `git filter-repo` plus a force-push — disruptive to any existing clone, and only worth it
   if the size becomes a nuisance.

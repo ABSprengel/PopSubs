@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
 
         private const val STATE_URI = "state_subtitle_uri"
         private const val STATE_POSITION_MS = "state_position_ms"
+        private const val STATE_FULLSCREEN = "state_fullscreen"
     }
 
     private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
@@ -282,6 +283,9 @@ class MainActivity : AppCompatActivity() {
         // delivers the same ACTION_VIEW intent again. Reloading from the intent would drop the
         // user back to 00:00, so a restored instance goes through the saved state instead, which
         // carries the position with it.
+        // Fullscreen does not depend on a loaded file, so it comes back at once.
+        if (savedInstanceState?.getBoolean(STATE_FULLSCREEN) == true) enterFullscreen()
+
         val restoredUri = savedInstanceState?.getString(STATE_URI)
         if (restoredUri != null) {
             loadSubtitleFromUri(
@@ -294,9 +298,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Preserve the loaded file and the playback position across recreation. Nothing else here is
-     * worth restoring: playback always resumes paused, and everything user-configurable already
-     * lives in [AppSettings].
+     * Preserve the loaded file, the playback position and fullscreen across recreation. Nothing
+     * else here is worth restoring: playback always resumes paused, and everything
+     * user-configurable already lives in [AppSettings].
      *
      * The URI's read grant survives a configuration change, but not process death — a restore
      * from Recents after the process was killed will fail the load and report it as such, which
@@ -304,6 +308,7 @@ class MainActivity : AppCompatActivity() {
      */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_FULLSCREEN, isFullscreen)
         selectedFileUri?.let {
             outState.putString(STATE_URI, it.toString())
             outState.putLong(

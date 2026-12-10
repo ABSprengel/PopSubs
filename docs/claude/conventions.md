@@ -28,8 +28,9 @@ Each of these exists because the alternative broke something. Changing one shoul
   `isMinifyEnabled = false`, so there is no ProGuard pass to strip logs, and the playback loop runs
   20×/s. `Log.w`/`Log.e` on real error paths stay as they are. This is why
   `buildFeatures { buildConfig = true }` is set — AGP 8 does not generate `BuildConfig` otherwise.
-- **The playback position survives recreation.** `onSaveInstanceState` carries the file URI and
-  position; `onCreate` restores through that path instead of re-reading the `ACTION_VIEW` intent.
+- **The playback position survives recreation.** `onSaveInstanceState` carries the file URI,
+  position and fullscreen flag; `onCreate` restores through that path instead of re-reading the
+  `ACTION_VIEW` intent. Fullscreen is re-entered at once, since it does not need a loaded file.
   If you add state worth keeping across a locale/dark-mode/font-scale change, it goes there.
 - **Every file load goes through `loadSubtitleFromUri`**, which bumps `loadGeneration`; a parse
   result whose generation is stale is dropped. The restore position is that function's argument,
