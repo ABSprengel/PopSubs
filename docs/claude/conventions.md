@@ -50,6 +50,10 @@ Each of these exists because the alternative broke something. Changing one shoul
   notification and no Stop button (observed on Waydroid 2026-12-10).
 - `MainActivity.onDestroy()` still stops the overlay. The playback clock lives in the activity, so
   an overlay outliving it would freeze on its last caption.
+- **Motion follows the system's animation scales.** Every animation in the app is a framework one
+  that already honours "Remove animations", except anything settling through `ViewDragHelper`.
+  So the settings sheet's `BottomSheetBehavior` state is set *before* `dialog.show()`, where it
+  applies without a settle; don't move it back into the show listener.
 - New user-facing strings go in `res/values/strings.xml` (don't hardcode in layouts).
 - All position changes go through `seekTo()` — see
   [architecture.md](architecture.md#playback-clock-important).
