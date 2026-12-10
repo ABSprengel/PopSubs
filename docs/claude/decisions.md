@@ -47,3 +47,15 @@ Changing only the default keeps the setting fully user-adjustable, including bac
 
 Not an endorsement: it is a confirmed defect, deferred. See [../TODO.md](../TODO.md) item 1 for the
 measurement and the planned conversion.
+
+## 2026-12-10 — Release signing moved out of Gradle; password typed per build
+
+The keystore password had been stored in `local.properties` and was read by an earlier Claude session, so the key was rolled.
+Gradle now has no release signingConfig: `assembleRelease` produces an unsigned APK, and `scripts/release.sh` signs it with `apksigner`, which prompts for the password on the terminal.
+`local.properties` keeps only `signing.storeFile` and `signing.keyAlias`.
+Debug builds are unchanged (AGP debug keystore, no password).
+
+Rejected: prompting from inside Gradle (the daemon has no console, `System.console()` is null); passing the password as an env var or `-P` property (it lands in the process environment or shell history); Android Studio's signing wizard (not scriptable, and the project is built from the CLI).
+
+**Accepted cost:** an APK signed with the new key cannot update an install signed with the old one.
+Assumed harmless (not checked against GitHub Releases): no v2.0 APK was published with the old key, and v1.x has a different `applicationId` anyway.

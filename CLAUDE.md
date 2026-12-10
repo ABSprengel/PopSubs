@@ -22,6 +22,8 @@ Kotlin, single module `app`, namespace `io.github.absprengel.popsubs`.
 - `docs/claude/session.local.md` — running scratch, absent between sessions.
 - [docs/claude/scripts/build-sandboxed.sh](docs/claude/scripts/build-sandboxed.sh) — `gradlew`
   wrapper required when building from inside the agent sandbox; unnecessary outside it.
+- [scripts/release.sh](scripts/release.sh) — builds and signs the release APK; prompts for the
+  keystore password, which is never stored anywhere.
 - [docs/TODO.md](docs/TODO.md) — open work, committed and human-facing.
 - [README.md](README.md) — user-facing description and feature list.
 

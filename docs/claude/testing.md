@@ -33,9 +33,11 @@ The system SDK is incomplete. A writable one lives at `~/Android/Sdk` and is ref
 
 ## Release signing
 
-Set up in [README.md](../../README.md#setup--build). The part that matters here: the signing
-config is only created when all four `signing.*` keys are present, so a clone without them still
-builds. **Don't make it unconditional again** — that breaks `assembleDebug` too.
+Set up in [README.md](../../README.md#setup--build), which is authoritative.
+The part that matters here: Gradle has **no release signingConfig, by design**.
+`assembleRelease` yields `app-release-unsigned.apk`, and `scripts/release.sh` signs it with `apksigner`, which prompts for the password.
+**Never put a keystore password into `local.properties`, an env var, or the build** — not even "temporarily for a test"; see [decisions.md](decisions.md).
+To exercise the script without the real key, point `RELEASE_PROPERTIES` at a properties file naming a throwaway keystore and pipe its password on stdin; `--no-build` skips Gradle.
 
 ## Driving Waydroid over adb
 
