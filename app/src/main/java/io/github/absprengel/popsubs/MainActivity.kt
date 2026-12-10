@@ -967,17 +967,13 @@ class MainActivity : AppCompatActivity() {
 
         buttonDone.setOnClickListener { dialog.dismiss() }
 
-        // Open fully expanded and scrolled to the top (otherwise a tall sheet opens
-        // in the collapsed peek state, showing the bottom of the content).
-        dialog.setOnShowListener {
-            val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
-            sheet?.let {
-                val behavior = BottomSheetBehavior.from(it)
-                behavior.skipCollapsed = true
-                behavior.state = BottomSheetBehavior.STATE_EXPANDED
-            }
-            view.scrollTo(0, 0)
-        }
+        // Open fully expanded (otherwise a tall sheet opens in the collapsed peek state,
+        // showing the bottom of the content). Set before show(): before the sheet is laid
+        // out the state is applied directly. Set afterwards, it settles through
+        // ViewDragHelper, which ignores the system's remove/reduce animations setting.
+        dialog.behavior.skipCollapsed = true
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        dialog.setOnShowListener { view.scrollTo(0, 0) }
         dialog.show()
     }
 
