@@ -3,6 +3,7 @@ package io.github.absprengel.popsubs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -236,4 +237,112 @@ class SubtitleParserTest {
         )
         assertNull(SubtitleParser.detectFormat("just some prose\nwith no timings\n"))
     }
+
+    // --- Reading ---
+
+    @Test
+    fun `reads input up to the size limit`() {
+        val text = SubtitleParser.readText("WEBVTT\n".byteInputStream(), maxBytes = 7)
+        assertEquals("WEBVTT\n", text)
+    }
+
+    @Test
+    fun `refuses input over the size limit instead of reading it whole`() {
+        try {
+            SubtitleParser.readText("WEBVTT\n!".byteInputStream(), maxBytes = 7)
+            fail("expected FileTooLargeException")
+        } catch (e: SubtitleParser.FileTooLargeException) {
+            assertEquals(7, e.limitBytes)
+        }
+    }
+
+    @Test
+    fun `the default limit stops a stream far larger than any subtitle file`() {
+        // Endless stream: without the cap this would read until the heap ran out.
+        val endless = object : java.io.InputStream() {
+            override fun read(): Int = 'x'.code
+            override fun read(b: ByteArray, off: Int, len: Int): Int { b.fill('x'.code.toByte(), off, off + len); return len }
+        }
+        try {
+            SubtitleParser.readText(endless)
+            fail("expected FileTooLargeException")
+        } catch (e: SubtitleParser.FileTooLargeException) {
+            assertEquals(SubtitleParser.MAX_FILE_BYTES, e.limitBytes)
+        }
+    }
+
+    // --- Markup ---
+
+    @Test
+    fun `strips vtt voice, class and style tags and decodes entities`() {
+        val result = vtt(
+            "WEBVTT\n\n00:00.000 --> 00:01.000\n" +
+                "<v Bob>Fish &amp; chips? <i>Really</i>, <c.yellow>Bob</c>?</v>\n"
+        )
+        assertEquals("Fish & chips? Really, Bob?", result.cues.single().text)
+    }
+
+    @Test
+    fun `strips vtt inline timestamps and keeps escaped angle brackets`() {
+        val result = vtt(
+            "WEBVTT\n\n00:00.000 --> 00:02.000\n" +
+                "One <00:00:01.000>two &lt;3&gt; &nbsp;x\n"
+        )
+        assertEquals("One two <3> \u00A0x", result.cues.single().text)
+    }
+
+    @Test
+    fun `keeps a bare less-than sign that is not a tag`() {
+        val result = srt("1\n00:00:00,000 --> 00:00:01,000\nx < y and y > z\n")
+        assertEquals("x < y and y > z", result.cues.single().text)
+    }
+
+    @Test
+    fun `strips srt html tags and ass override blocks`() {
+        val result = srt(
+            "1\n00:00:00,000 --> 00:00:01,000\n" +
+                "{\\an8}<i>Upstairs</i> <font color=\"#ffff00\">now</font>\n<b>Go</b>\n"
+        )
+        assertEquals("Upstairs now\nGo", result.cues.single().text)
+    }
+
+    @Test
+    fun `drops a cue whose text is only markup`() {
+        val result = srt(
+            "1\n00:00:00,000 --> 00:00:01,000\n{\\an8}<i></i>\n\n" +
+                "2\n00:00:02,000 --> 00:00:03,000\nReal\n"
+        )
+        assertEquals(listOf("Real"), result.cues.map { it.text })
+    }
+
+    // --- Encodings ---
+
+    private val srtSample = "1\n00:00:01,000 --> 00:00:02,000\nCafé, naïve, ½ — déjà vu\n"
+
+    private fun readSrt(bytes: ByteArray) =
+        srt(SubtitleParser.readText(bytes.inputStream())).cues.map { it.text }
+
+    @Test
+    fun `reads utf-8 without a bom`() {
+        assertEquals(listOf("Café, naïve, ½ — déjà vu"), readSrt(srtSample.toByteArray(Charsets.UTF_8)))
+    }
+
+    @Test
+    fun `reads utf-16 little endian with a bom`() {
+        val bytes = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + srtSample.toByteArray(Charsets.UTF_16LE)
+        assertEquals(listOf("Café, naïve, ½ — déjà vu"), readSrt(bytes))
+    }
+
+    @Test
+    fun `reads utf-16 big endian with a bom`() {
+        val bytes = byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + srtSample.toByteArray(Charsets.UTF_16BE)
+        assertEquals(listOf("Café, naïve, ½ — déjà vu"), readSrt(bytes))
+    }
+
+    @Test
+    fun `falls back to windows-1252 when the bytes are not valid utf-8`() {
+        val bytes = srtSample.toByteArray(charset("windows-1252"))
+        assertEquals(listOf("Café, naïve, ½ — déjà vu"), readSrt(bytes))
+    }
 }
+

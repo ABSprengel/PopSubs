@@ -27,8 +27,12 @@ Position is derived from `System.nanoTime()`:
 - On play/seek/speed-change the clock is re-based via `rebaseClock()` so the current media
   position is preserved: `startTimeNanos = now - (pausedMs / speed) * 1e6`.
 - `pausedElapsedTimeMillis` holds media-time position while paused.
-- `findCueIndexForTime()` returns the **index** of the active cue (or -1) and applies **pre-roll /
-  post-roll padding** (`preRollMs` / `postRollMs`) so captions appear earlier / linger longer.
+- `CueTimeline` (pure, JVM-tested) maps a position to cues, applying **pre-roll / post-roll
+  padding** (`preRollMs` / `postRollMs`) so captions appear earlier / linger longer. `indexAt`
+  gives the first active cue's **index** (or -1), used for cue skipping; `captionAt` gives the
+  **text**, joining every overlapping cue one per line. `MainActivity` reaches them through
+  `findCueIndexForTime()` / `captionTextAt()`.
+- Play at the end (position ≥ `durationMs + postRollMs`) restarts from 0.
 - All position changes go through `seekTo()`, which keeps `currentCueIndex`, the clock, the slider,
   the caption and the overlay in sync. Add new seek affordances by calling it, not by poking
   `pausedElapsedTimeMillis` directly.

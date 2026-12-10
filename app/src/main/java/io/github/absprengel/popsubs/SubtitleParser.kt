@@ -2,7 +2,13 @@ package io.github.absprengel.popsubs
 
 import android.util.Log
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 
 /** One timed subtitle block. Times are media-time milliseconds. */
 data class SubtitleCue(val startTimeMs: Long, val endTimeMs: Long, val text: String)
@@ -36,7 +42,55 @@ object SubtitleParser {
         Format.SRT -> parseSrt(text.reader().buffered())
     }
 
-    fun readText(input: InputStream): String = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+    /**
+     * Largest file [readText] accepts. Real subtitle files are well under 1 MB; without a cap,
+     * opening a video through the catch-all MIME filter read it whole and ran the heap out of memory.
+     */
+    const val MAX_FILE_BYTES = 10 * 1024 * 1024
+
+    /** Thrown by [readText] for input longer than its limit. */
+    class FileTooLargeException(val limitBytes: Int) :
+        IOException("Input exceeds $limitBytes bytes")
+
+    /** Reads [input] whole, refusing anything longer than [maxBytes] before it is decoded. */
+    fun readText(input: InputStream, maxBytes: Int = MAX_FILE_BYTES): String {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        input.use {
+            while (true) {
+                val n = it.read(buffer)
+                if (n < 0) break
+                if (out.size() + n > maxBytes) throw FileTooLargeException(maxBytes)
+                out.write(buffer, 0, n)
+            }
+        }
+        return decodeText(out.toByteArray())
+    }
+
+    /**
+     * A UTF-16 byte order mark selects UTF-16 (Windows tools write it when saving as "Unicode").
+     * Otherwise strict UTF-8; bytes that are not valid UTF-8 are read as Windows-1252, the usual
+     * encoding of older Western-European SRT files, instead of becoming U+FFFD replacement chars.
+     * A UTF-8 BOM is kept here and stripped by the parsers.
+     */
+    internal fun decodeText(bytes: ByteArray): String {
+        if (bytes.size >= 2) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            if (b0 == 0xFF && b1 == 0xFE) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+            if (b0 == 0xFE && b1 == 0xFF) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        }
+        return try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        } catch (e: CharacterCodingException) {
+            Log.w(TAG, "Not valid UTF-8, reading as windows-1252")
+            String(bytes, Charset.forName("windows-1252"))
+        }
+    }
 
     /** Resolve a format from a file name, or null if the extension is not one we handle. */
     fun formatForFileName(fileName: String): Format? = when {
@@ -109,7 +163,7 @@ object SubtitleParser {
             val start = timeToMillis(parts[0].trim())
             // The end timestamp may be followed by cue settings (e.g. "align:start").
             val end = timeToMillis(parts[1].trim().split(Regex("\\s+"))[0])
-            val text = readTextBlock(reader)
+            val text = cleanVttText(readTextBlock(reader))
             when {
                 start == null || end == null || text.isEmpty() -> Log.w(TAG, "Bad VTT cue: $timingLine")
                 end <= start -> Log.w(TAG, "VTT end <= start: $timingLine")
@@ -147,7 +201,7 @@ object SubtitleParser {
                 // SRT uses a comma as the decimal separator.
                 val start = timeToMillis(parts[0].trim().replace(',', '.'))
                 val end = timeToMillis(parts[1].trim().split(Regex("\\s+"))[0].replace(',', '.'))
-                val text = readTextBlock(reader)
+                val text = cleanSrtText(readTextBlock(reader))
                 if (start != null && end != null && text.isNotEmpty() && end > start) {
                     cues.add(SubtitleCue(start, end, text))
                 } else {
@@ -174,6 +228,37 @@ object SubtitleParser {
         }
         return text.toString()
     }
+
+    // --- Cue markup ---
+    //
+    // Captions are shown as plain text, so markup is stripped rather than rendered. A tag must
+    // start with a letter or '/' after '<', so a bare "x < y" in dialogue is left alone.
+
+    private val tagRegex = Regex("</?[A-Za-z][^<>]*>")
+    private val vttTimestampTagRegex = Regex("<\\d{1,2}(:\\d{2}){1,2}\\.\\d{3}>")
+    private val assOverrideRegex = Regex("\\{\\\\[^}]*\\}")
+    private val numericEntityRegex = Regex("&#(x[0-9A-Fa-f]+|\\d+);")
+    private val namedEntities = mapOf(
+        "&lt;" to "<", "&gt;" to ">", "&nbsp;" to "\u00A0", "&lrm;" to "\u200E",
+        "&rlm;" to "\u200F", "&quot;" to "\"", "&apos;" to "'"
+    )
+
+    /** WebVTT: drop voice/class/style tags and inline timestamps, then decode character references. */
+    internal fun cleanVttText(text: String): String {
+        var out = text.replace(vttTimestampTagRegex, "").replace(tagRegex, "")
+        out = numericEntityRegex.replace(out) { m ->
+            val v = m.groupValues[1]
+            val code = if (v.startsWith("x")) v.drop(1).toIntOrNull(16) else v.toIntOrNull()
+            if (code != null && Character.isValidCodePoint(code)) String(Character.toChars(code)) else m.value
+        }
+        for ((entity, char) in namedEntities) out = out.replace(entity, char)
+        // &amp; last, so "&amp;lt;" becomes the literal "&lt;" rather than "<".
+        return out.replace("&amp;", "&").trim()
+    }
+
+    /** SubRip: drop HTML-style tags and ASS override blocks such as `{\an8}`. */
+    internal fun cleanSrtText(text: String): String =
+        text.replace(assOverrideRegex, "").replace(tagRegex, "").trim()
 
     // --- Timestamps ---
 

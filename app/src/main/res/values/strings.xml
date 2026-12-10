@@ -62,6 +62,7 @@
     </plurals>
     <string name="toast_no_cues">No subtitle cues found in that file.</string>
     <string name="toast_stream_failed">Could not open the file.</string>
+    <string name="toast_file_too_large">%1$s is too large to be a subtitle file (over %2$d MB).</string>
     <string name="toast_load_error">Error loading file: %1$s</string>
     <string name="toast_bad_vtt_header">Not a valid WebVTT file (missing WEBVTT header).</string>
     <string name="toast_parse_error">Something went wrong while parsing the subtitle file.</string>

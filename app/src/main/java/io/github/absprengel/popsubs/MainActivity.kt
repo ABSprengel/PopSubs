@@ -497,6 +497,11 @@ class MainActivity : AppCompatActivity() {
             }
             is StreamUnavailableException ->
                 Toast.makeText(this, R.string.toast_stream_failed, Toast.LENGTH_LONG).show()
+            is SubtitleParser.FileTooLargeException -> Toast.makeText(
+                this,
+                getString(R.string.toast_file_too_large, fileName, error.limitBytes / (1024 * 1024)),
+                Toast.LENGTH_LONG
+            ).show()
             else -> {
                 val message = error.message ?: error.javaClass.simpleName
                 Toast.makeText(this, getString(R.string.toast_load_error, message), Toast.LENGTH_LONG).show()
@@ -608,16 +613,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPlayback() {
         if (subtitleCues.isEmpty()) return
+        // Play at the end starts over, as in a media player. Resuming from there finished again
+        // on the next tick, so the button did nothing until Reset.
+        if (pausedElapsedTimeMillis >= durationMs + postRollMs) {
+            pausedElapsedTimeMillis = 0L
+            currentCueIndex = -1
+            if (!sliderPlayback.isPressed) sliderPlayback.value = 0.0f
+        }
         isPlaying = true
         setPlayButtonState(true) // Set icon to Pause
         applyKeepScreenFlag()
 
         rebaseClock()
-        val cue = subtitleCues.getOrNull(findCueIndexForTime(pausedElapsedTimeMillis))
+        val caption = captionTextAt(pausedElapsedTimeMillis)
         // Also replaces any status placeholder still on screen ("[Ready to play]"): once playing,
         // the views show captions, and updateRunnable only repaints when the cue text changes.
-        setCaptionText(cue?.text ?: "")
-        sendSubtitleUpdate(cue?.text ?: "")
+        setCaptionText(caption)
+        sendSubtitleUpdate(caption)
         handler.post(updateRunnable)
     }
 
@@ -711,7 +723,7 @@ class MainActivity : AppCompatActivity() {
         pausedElapsedTimeMillis = targetMs
         currentCueIndex = cueIndex ?: findCueIndexForTime(targetMs)
         textViewCurrentTime.text = formatTime(targetMs)
-        val cueText = subtitleCues.getOrNull(currentCueIndex)?.text ?: ""
+        val cueText = captionTextAt(targetMs)
         setCaptionText(cueText)
         sendSubtitleUpdate(cueText)
         rebaseClock()
@@ -773,7 +785,7 @@ class MainActivity : AppCompatActivity() {
             if (subtitleCues.isEmpty()) { pausePlayback(); sendSubtitleUpdate(""); return } // Safety check
 
             currentCueIndex = findCueIndexForTime(elapsedMillis)
-            val newText = subtitleCues.getOrNull(currentCueIndex)?.text ?: ""
+            val newText = captionTextAt(elapsedMillis)
             if (currentCueText != newText) setCaptionText(newText)
             sendSubtitleUpdate(newText) // no-ops unless the text actually changed
 
@@ -792,29 +804,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // --- Find Cue Logic (with pre-roll / post-roll padding) ---
-    /**
-     * Index of the cue active at [elapsedMillis] once padding is applied, or -1 if none.
-     *
-     * A genuinely active cue always wins. Post-roll only fills the silence *after* a cue, and is
-     * checked second: folding it into one pass would let a cue lingering in its post-roll outrank
-     * the next cue that has already started, hiding it until the linger expired — and hiding a
-     * short cue completely.
-     */
-    private fun findCueIndexForTime(elapsedMillis: Long): Int {
-        val pre = preRollMs
-        val active = subtitleCues.indexOfFirst { c ->
-            elapsedMillis >= (c.startTimeMs - pre) && elapsedMillis < c.endTimeMs
-        }
-        if (active >= 0) return active
+    private fun findCueIndexForTime(elapsedMillis: Long): Int =
+        CueTimeline.indexAt(subtitleCues, elapsedMillis, preRollMs, postRollMs)
 
-        // Nothing active: keep the most recent cue up for its post-roll, so the overlay does not
-        // flicker off and on across short gaps.
-        val post = postRollMs
-        return subtitleCues.indexOfLast { c ->
-            elapsedMillis >= c.endTimeMs && elapsedMillis < (c.endTimeMs + post)
-        }
-    }
+    private fun captionTextAt(elapsedMillis: Long): String =
+        CueTimeline.captionAt(subtitleCues, elapsedMillis, preRollMs, postRollMs)
 
     // --- Format Time Logic ---
     private fun formatTime(millis: Long): String {
