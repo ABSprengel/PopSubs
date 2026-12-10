@@ -32,7 +32,17 @@ Each of these exists because the alternative broke something. Changing one shoul
   position; `onCreate` restores through that path instead of re-reading the `ACTION_VIEW` intent.
   If you add state worth keeping across a locale/dark-mode/font-scale change, it goes there.
 - `isOverlayUIShown` starts **false** and tracks whether an overlay is actually up; toggling it off
-  stops the service. Keep the flag and the real service state in agreement.
+  stops the service. Keep the flag and the real service state in agreement: any path where the
+  service stops *itself* goes through `stopSelfAndNotify()`, which broadcasts
+  `ACTION_OVERLAY_STOPPED` so `MainActivity` drops the flag.
+- `OverlayService` is started with `startForegroundService()`, so `startForeground()` is the first
+  thing `onCreate` does, ahead of anything that can throw — missing the deadline crashes the app.
+- On API 33+ the `POST_NOTIFICATIONS` prompt is answered *after* the service has posted its
+  notification, and a notification posted without the permission is dropped for good. The grant
+  callback therefore sends `ACTION_REPOST_NOTIFICATION`; without it a first-run overlay has no
+  notification and no Stop button (observed on Waydroid 2026-12-10).
+- `MainActivity.onDestroy()` still stops the overlay. The playback clock lives in the activity, so
+  an overlay outliving it would freeze on its last caption.
 - New user-facing strings go in `res/values/strings.xml` (don't hardcode in layouts).
 - All position changes go through `seekTo()` — see
   [architecture.md](architecture.md#playback-clock-important).

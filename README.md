@@ -92,10 +92,12 @@ There are two ways to get the app:
 * Playback is simulated; **not** synchronized with external video/audio players.
 * Basic error handling for malformed files.
 * Overlay cannot be repositioned, and fullscreen backgrounds are solid colors only.
-* The floating overlay is not guaranteed to survive while you are in another app. It runs as an
-  ordinary background service, which Android is free to stop under its background execution
-  limits — measured on a test device, it was stopped roughly a minute after PopSubs was
-  backgrounded. Bringing PopSubs to the foreground and toggling the overlay again brings it back.
+* While the floating overlay is up, Android shows a persistent "Captions are floating" notification.
+  It is what keeps the overlay alive while you are in another app; its **Stop** button hides the
+  overlay. On Android 13+ PopSubs asks for notification permission the first time you show the
+  overlay — declining it hides the notification but not the overlay.
+* The overlay ends when PopSubs itself is closed (swiped from Recents), since the caption timer runs
+  inside the app. Aggressive OEM battery savers may still stop it; this is untested on real phones.
 * The overlay hides itself whenever no caption is active. Long silences therefore make it vanish
   and reappear; raising the **post-roll** padding in Settings bridges the short gaps (it defaults
   to 0.7 s for that reason).

@@ -45,8 +45,21 @@ Changing only the default keeps the setting fully user-adjustable, including bac
 
 ## 2026-08-03 — `OverlayService` stays a plain started service *for now*
 
-Not an endorsement: it is a confirmed defect, deferred. See [../TODO.md](../TODO.md) item 1 for the
-measurement and the planned conversion.
+Not an endorsement: it is a confirmed defect, deferred. Measured that day on Waydroid (stock AOSP, no OEM battery management): with the overlay up and PopSubs backgrounded, `logcat` showed `OverlayService onDestroy` with no preceding `Overlay OFF` / `Stopping OverlayService...` and no `MainActivity.onDestroy`, roughly a minute after backgrounding. Holding `SYSTEM_ALERT_WINDOW` did not exempt it.
+Superseded by the 2026-12-10 entry below.
+
+## 2026-12-10 — `OverlayService` is a foreground service
+
+Replaces the 2026-08-03 deferral. `startForegroundService()` + `startForeground()` with type `specialUse` and a `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` justification, a low-importance notification channel, and a Stop action on the notification.
+`POST_NOTIFICATIONS` is requested on API 33+ at overlay start; a denial only hides the notification, and a grant re-posts it.
+Verified on Waydroid (API 33) the same day: the service stayed foreground for 150 s with PopSubs behind another app and captions kept updating, where the plain service had been stopped after about a minute; Stop removed the overlay and reset the toggle.
+
+`MainActivity.onDestroy()` keeps stopping the service, contrary to the earlier TODO suggestion that the overlay should outlive the activity: the playback clock is a `Handler` loop in the activity, so a surviving overlay would show a frozen caption.
+Making it outlive the activity means moving the clock into the service first.
+
+Rejected: bumping `androidx.core` to get `ServiceCompat.startForeground(…, type)` (a dependency bump for one call; a `Build.VERSION` branch does the same).
+
+**Accepted cost:** a persistent notification whenever the overlay is up.
 
 ## 2026-12-10 — Release signing moved out of Gradle; password typed per build
 

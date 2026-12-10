@@ -43,6 +43,12 @@
     <string name="toast_overlay_settings_failed">Could not open the permission settings.</string>
     <string name="toast_overlay_start_failed">Failed to start the overlay.</string>
 
+    <!-- Foreground-service notification shown while the overlay is up -->
+    <string name="notification_channel_overlay">Floating captions</string>
+    <string name="notification_overlay_title">Captions are floating</string>
+    <string name="notification_overlay_text">Tap to open PopSubs.</string>
+    <string name="notification_action_stop">Stop</string>
+
     <!-- File loading -->
     <string name="file_label">File: %1$s</string>
     <string name="file_label_unsupported">File: %1$s (not VTT/SRT?)</string>

@@ -1,6 +1,10 @@
 package io.github.absprengel.popsubs
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
+import android.content.pm.ServiceInfo
 import android.widget.Toast
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -17,6 +21,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.app.NotificationCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager // Use LocalBroadcastManager
 import io.github.absprengel.popsubs.AppSettings.captionTextSizeSp
 import io.github.absprengel.popsubs.AppSettings.captionTextColor
@@ -40,6 +45,24 @@ class OverlayService : Service() {
         const val EXTRA_TEXT_SIZE = "text_size"
         const val EXTRA_TEXT_COLOR = "text_color"
         const val EXTRA_BOX_COLOR = "box_color"
+
+        /** Start-command action sent by the notification's stop button. */
+        const val ACTION_STOP = "io.github.absprengel.popsubs.STOP_OVERLAY"
+
+        /**
+         * Start-command action asking for the notification to be posted again. A notification
+         * posted before POST_NOTIFICATIONS was granted is dropped, and nothing re-posts it.
+         */
+        const val ACTION_REPOST_NOTIFICATION = "io.github.absprengel.popsubs.REPOST_NOTIFICATION"
+
+        /**
+         * Broadcast when the service stops itself (stop button, or a failed start), so
+         * MainActivity can drop its "overlay shown" flag. Not sent when MainActivity stopped it.
+         */
+        const val ACTION_OVERLAY_STOPPED = "io.github.absprengel.popsubs.OVERLAY_STOPPED"
+
+        private const val NOTIFICATION_CHANNEL_ID = "overlay"
+        private const val NOTIFICATION_ID = 1
         val TAG: String = OverlayService::class.java.simpleName
     }
 
@@ -76,6 +99,9 @@ class OverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         logD(TAG) { "OverlayService onCreate" }
+
+        // Must run within seconds of startForegroundService(), before anything that can fail.
+        startInForeground()
 
         try {
             // Inflate the overlay layout
@@ -124,12 +150,16 @@ class OverlayService : Service() {
             // Catch potential errors during view inflation or adding to WindowManager
             Log.e(TAG, "Error during OverlayService onCreate", e)
             Toast.makeText(this, R.string.toast_overlay_start_failed, Toast.LENGTH_SHORT).show()
-            stopSelf() // Stop the service if initialization fails
+            stopSelfAndNotify()
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        logD(TAG) { "OverlayService onStartCommand Received" }
+        logD(TAG) { "OverlayService onStartCommand Received: ${intent?.action}" }
+        when (intent?.action) {
+            ACTION_STOP -> stopSelfAndNotify()
+            ACTION_REPOST_NOTIFICATION -> startInForeground()
+        }
         // Service is started, view is managed in onCreate/onDestroy
         // START_NOT_STICKY: If the service is killed, don't restart it automatically
         return START_NOT_STICKY
@@ -161,6 +191,49 @@ class OverlayService : Service() {
             // Can happen if receiver wasn't registered successfully or already unregistered
             Log.w(TAG, "Receiver possibly already unregistered or not registered.", e)
         }
+    }
+
+    /**
+     * Foreground status is what keeps Android from stopping the service about a minute after
+     * PopSubs is backgrounded; a plain started service is not exempt, overlay permission or not.
+     */
+    private fun startInForeground() {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    NOTIFICATION_CHANNEL_ID,
+                    getString(R.string.notification_channel_overlay),
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
+        }
+        val immutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        val openApp = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), immutable
+        )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, OverlayService::class.java).setAction(ACTION_STOP), immutable
+        )
+        val notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_subtitles)
+            .setContentTitle(getString(R.string.notification_overlay_title))
+            .setContentText(getString(R.string.notification_overlay_text))
+            .setContentIntent(openApp)
+            .addAction(R.drawable.ic_close, getString(R.string.notification_action_stop), stop)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun stopSelfAndNotify() {
+        LocalBroadcastManager.getInstance(this).sendBroadcast(Intent(ACTION_OVERLAY_STOPPED))
+        stopSelf()
     }
 
     // Apply caption text size / color and box background color to the overlay
