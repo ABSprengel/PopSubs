@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -134,6 +135,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * The service stopped itself — the notification's stop button, or a failed start. Without
+     * this the toggle would still read "Hide Overlay" over an overlay that is gone.
+     */
+    private val overlayStoppedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            logD(TAG) { "Overlay service stopped itself." }
+            isOverlayUIShown = false
+            lastSentCaption = null
+            updateOverlayButtonState()
+        }
+    }
+
+    /**
+     * API 33+: the foreground-service notification, and its stop button, need this granted. The
+     * service is already running by the time the answer comes back, so a grant re-posts it.
+     */
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            logD(TAG) { "POST_NOTIFICATIONS granted: $granted" }
+            if (granted && isOverlayUIShown) {
+                ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, OverlayService::class.java)
+                        .setAction(OverlayService.ACTION_REPOST_NOTIFICATION)
+                )
+            }
+        }
+
     // --- File Selection Launcher ---
     private val selectSubtitleFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -237,6 +267,9 @@ class MainActivity : AppCompatActivity() {
         LocalBroadcastManager.getInstance(this).registerReceiver(
             overlayStateRequestReceiver, IntentFilter(OverlayService.ACTION_REQUEST_STATE)
         )
+        LocalBroadcastManager.getInstance(this).registerReceiver(
+            overlayStoppedReceiver, IntentFilter(OverlayService.ACTION_OVERLAY_STOPPED)
+        )
 
         // A recreation the configChanges list does not cover (locale, dark mode, font scale)
         // delivers the same ACTION_VIEW intent again. Reloading from the intent would drop the
@@ -296,6 +329,9 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(updateRunnable)
         parseExecutor.shutdownNow()
         LocalBroadcastManager.getInstance(this).unregisterReceiver(overlayStateRequestReceiver)
+        LocalBroadcastManager.getInstance(this).unregisterReceiver(overlayStoppedReceiver)
+        // The playback clock lives in this activity, so an overlay outliving it would freeze on
+        // its last caption. Foreground status protects it while backgrounded, not past this.
         stopOverlayService()
         // Ensure screen on flag is cleared if activity is destroyed
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -471,13 +507,22 @@ class MainActivity : AppCompatActivity() {
         if (!checkOverlayPermission()) { Log.w(TAG, "Start service denied (no perm)"); requestOverlayPermission(); return }
         logD(TAG) { "Starting OverlayService..." }
         try {
-            startService(Intent(this, OverlayService::class.java))
+            requestNotificationPermissionIfNeeded()
+            ContextCompat.startForegroundService(this, Intent(this, OverlayService::class.java))
             lastSentCaption = null // fresh service — let the next update through
             sendStyleUpdate()
         } catch (e: Exception) {
             Log.e(TAG, "Can't start OverlayService", e)
             Toast.makeText(this, R.string.toast_overlay_start_failed, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** Asked once per overlay start until granted or permanently denied; denial is harmless. */
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val perm = android.Manifest.permission.POST_NOTIFICATIONS
+        if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) return
+        notificationPermissionLauncher.launch(perm)
     }
 
     private fun stopOverlayService() {

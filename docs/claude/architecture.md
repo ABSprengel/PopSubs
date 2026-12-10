@@ -9,7 +9,9 @@ Everything runs out of three classes plus one settings helper:
   for `MainActivity` to turn into toasts. Also owns format detection (file name → MIME type →
   content sniffing).
 - `OverlayService.kt` — a floating `WindowManager` overlay window that mirrors the current caption
-  over other apps. Driven by `LocalBroadcastManager` broadcasts from `MainActivity`.
+  over other apps. Driven by `LocalBroadcastManager` broadcasts from `MainActivity`. Runs as a
+  foreground service (`specialUse`) with a low-importance notification whose Stop action makes the
+  service stop itself and broadcast `ACTION_OVERLAY_STOPPED`.
 - `Logging.kt` — one `logD(tag) { … }` inline helper, gated on `BuildConfig.DEBUG`. See
   [conventions.md](conventions.md).
 - `AppSettings.kt` — `object` wrapping `SharedPreferences` ("popsubs_prefs"). Single source of

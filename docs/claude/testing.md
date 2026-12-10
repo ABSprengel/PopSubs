@@ -122,6 +122,13 @@ itself a false green.
    is only an `exception:` prefix on Kotlin warnings that is absent outside the sandbox. With the
    entry added, the fallback message is gone.
 
+**`Timeout waiting to lock journal cache … in use by another Gradle instance`** means a Gradle
+daemon started *outside* the sandbox is alive, even an idle one. Gradle asks the holder to release
+the lock over loopback, which cannot cross the sandbox's network namespace, so every sandboxed build
+waits a minute and fails. It is not a concurrent build to wait out: stop that daemon with
+`sh gradlew --stop` run outside the sandbox (observed 2026-12-10). Check for one with the unsandboxed
+`pgrep` described above.
+
 Remaining noise, harmless: `Unable to initialize metrics, ensure ~/.android is writable`. That is
 `~/.android`, *not* `~/.config/.android` — an analytics file, unrelated to the keystore.
 
