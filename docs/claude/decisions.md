@@ -71,4 +71,6 @@ Debug builds are unchanged (AGP debug keystore, no password).
 Rejected: prompting from inside Gradle (the daemon has no console, `System.console()` is null); passing the password as an env var or `-P` property (it lands in the process environment or shell history); Android Studio's signing wizard (not scriptable, and the project is built from the CLI).
 
 **Accepted cost:** an APK signed with the new key cannot update an install signed with the old one.
-Assumed harmless (not checked against GitHub Releases): no v2.0 APK was published with the old key, and v1.x has a different `applicationId` anyway.
+Not harmless, as checked on 2026-12-10: GitHub release v2.0 does carry an APK signed with the old key (certificate SHA-256 `195aad3b…faa2a`, CN=ASprengel), while v2.1 is signed with the new one (`7e53ca79…0f88`, CN=ABSprengel).
+v2.0 installs therefore cannot update to v2.1 in place; the v2.1 release notes tell users to uninstall first, and their settings do not carry over.
+v1.x has a different `applicationId` and was never upgradable to 2.x anyway.
