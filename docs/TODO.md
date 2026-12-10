@@ -10,8 +10,6 @@ the commits of 2026-08-03, which is when most of this list was worked through on
 Waydroid answered more than expected, but these still need real hardware or a newer emulator:
 
 - **Whether the foreground overlay survives** OEM battery management (Samsung/Xiaomi).
-- **The API 34+ foreground-service type check.** Waydroid is API 33, so the `specialUse` type and
-  its manifest property were never enforced in a test run.
 - **Rotation into landscape.** Waydroid was driven at a fixed 1920×1036, so `configChanges`
   handling of a genuine device rotation was never exercised.
 
@@ -23,6 +21,12 @@ Waydroid answered more than expected, but these still need real hardware or a ne
   versions under `GradleDependency` / `AndroidGradlePluginVersion`. Upgrading needs Gradle run
   outside the agent sandbox (it cannot download from inside) and a device pass afterwards; the AGP
   major step may need build-script changes. Found in the 2026-12-10 lint pass.
+
+- **The overlay is drawn at 80% opacity on Android 12+.** The system clamps any window that lets
+  touches through (`FLAG_NOT_TOUCHABLE`) to an alpha of 0.8 and logs `setting alpha to 0,80 to let
+  touches pass through` (observed 2026-12-10, Android 16). So a fully opaque caption box is not
+  reachable from the colour settings. Keeping touches passing through is probably worth more than
+  full opacity; it would only change if the overlay became touchable (e.g. draggable).
 
 - **Repo size.** ~4.8 MB of old release-APK blobs (×3 commits) remain in history. Shrinking it
   needs `git filter-repo` plus a force-push — disruptive to any existing clone, and only worth it
