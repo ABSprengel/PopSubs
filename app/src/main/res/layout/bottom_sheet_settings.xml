@@ -134,25 +134,25 @@
                 android:id="@+id/radioTimeMMSSms"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="MM:SS.mmm  (e.g. 03:45.678)" />
+                android:text="@string/time_format_mmss_ms" />
 
             <RadioButton
                 android:id="@+id/radioTimeMMSS"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="MM:SS  (e.g. 03:45)" />
+                android:text="@string/time_format_mmss" />
 
             <RadioButton
                 android:id="@+id/radioTimeHMMSSms"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="H:MM:SS.mmm  (e.g. 0:03:45.678)" />
+                android:text="@string/time_format_hmmss_ms" />
 
             <RadioButton
                 android:id="@+id/radioTimeHMMSS"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="H:MM:SS  (e.g. 0:03:45)" />
+                android:text="@string/time_format_hmmss" />
         </RadioGroup>
 
         <TextView

@@ -7,6 +7,7 @@
 ```bash
 sh gradlew assembleDebug        # build — gradlew is not executable, invoke via `sh`
 sh gradlew testDebugUnitTest    # unit tests (JVM, SubtitleParser)
+sh gradlew lintDebug            # Android lint; fails the build on any error
 sh gradlew --stop               # stop the Gradle daemon (the java process that lingers after a build)
 ```
 
@@ -22,6 +23,11 @@ are two, and `--stop` only ends the first:
 - the **Kotlin compile daemon** (`KotlinCompileDaemon`), which is started separately and holds
   itself open with `--daemon-autoshutdownIdleSeconds=7200`, i.e. two hours. It is not affected by
   `--stop`; either wait it out or `pkill -f KotlinCompileDaemon`.
+
+Lint warnings left on purpose: `UseKtx` (style only), `InflateParams` (a `null` root is right for
+the overlay window and the settings sheet), `ImplicitSamInstance` on `stopService` (it matches by
+component, not identity), `MonochromeLauncherIcon` (themed icon not made), and the dependency-version
+warnings, which are an upgrade decision. Anything else lint reports is new.
 
 `testOptions.unitTests.isReturnDefaultValues` is on so `android.util.Log` stubs don't throw — keep
 it if you add anything to `SubtitleParser`.

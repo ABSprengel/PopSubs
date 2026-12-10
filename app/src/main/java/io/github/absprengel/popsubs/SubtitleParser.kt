@@ -17,7 +17,7 @@ object SubtitleParser {
     private const val TAG = "SubtitleParser"
 
     /** UTF-8 byte order mark. BufferedReader does not strip it, so both parsers must. */
-    private const val BOM = '﻿'
+    private const val BOM = '\uFEFF'
 
     enum class Format { VTT, SRT }
 
@@ -130,7 +130,7 @@ object SubtitleParser {
             while (reader.readLine().also { line = it } != null) {
                 var trimmed = line?.trim()
                 if (isFirstLine) {
-                    // Strip the BOM, otherwise the leading index reads as "﻿1" and the whole
+                    // Strip the BOM, otherwise the leading index reads as "\uFEFF1" and the whole
                     // first cue is silently dropped.
                     trimmed = trimmed?.removePrefix(BOM.toString())
                     isFirstLine = false
