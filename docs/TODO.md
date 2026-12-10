@@ -20,9 +20,10 @@ Waydroid answered more than expected, but these still need real hardware or a ne
   outside the agent sandbox (it cannot download from inside) and a device pass afterwards; the AGP
   major step may need build-script changes. Found in the 2026-12-10 lint pass.
 
-- **The overlay is drawn at 80% opacity on Android 12+.** The system clamps any window that lets
-  touches through (`FLAG_NOT_TOUCHABLE`) to an alpha of 0.8 and logs `setting alpha to 0,80 to let
-  touches pass through` (observed 2026-12-10, Android 16). So a fully opaque caption box is not
+- **The overlay is drawn at 80% opacity.** The system clamps a window that lets touches through
+  (`FLAG_NOT_TOUCHABLE`) to an alpha of 0.8 and logs `setting alpha to 0,80 to let touches pass
+  through` (observed 2026-12-10 on Android 16; which older versions do this was not checked, the
+  untrusted-touch rules it comes from date from Android 12). So a fully opaque caption box is not
   reachable from the colour settings. Keeping touches passing through is probably worth more than
   full opacity; it would only change if the overlay became touchable (e.g. draggable).
 
