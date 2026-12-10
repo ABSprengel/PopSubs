@@ -209,7 +209,8 @@ Notes from doing this:
 
 ## What to actually verify
 
-`SubtitleParser` is the only JVM-testable unit, and the BOM-stripping regression tests live there
-(see [conventions.md](conventions.md)). Everything else — the playback clock, the overlay handshake,
+`SubtitleParser` (parsing, markup, encodings, the size cap) and `CueTimeline` (which caption shows
+when) are the JVM-testable units; the BOM-stripping regression tests live with the parser (see
+[conventions.md](conventions.md)). Everything else — the playback clock, the overlay handshake,
 fullscreen rotation — is only observable on a device or emulator; changes there need a real run,
 not a green test suite.
