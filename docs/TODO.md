@@ -17,6 +17,13 @@ Waydroid answered more than expected, but these still need real hardware or a ne
 
 ## 2. Optional cleanups (low priority, no rush)
 
+- **Dependencies are behind.** The Android Gradle Plugin is a major version behind (a 9.x line
+  exists, plus an 8.9 patch release), and so are `core-ktx`, `appcompat`, `material`, `activity`,
+  `constraintlayout` and the instrumented-test libraries. `sh gradlew lintDebug` lists the current
+  versions under `GradleDependency` / `AndroidGradlePluginVersion`. Upgrading needs Gradle run
+  outside the agent sandbox (it cannot download from inside) and a device pass afterwards; the AGP
+  major step may need build-script changes. Found in the 2026-12-10 lint pass.
+
 - **Repo size.** ~4.8 MB of old release-APK blobs (×3 commits) remain in history. Shrinking it
   needs `git filter-repo` plus a force-push — disruptive to any existing clone, and only worth it
   if the size becomes a nuisance.
