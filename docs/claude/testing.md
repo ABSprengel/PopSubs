@@ -5,7 +5,7 @@
   [decisions.md](decisions.md)).
 
 ```bash
-sh gradlew assembleDebug        # build — gradlew is not executable, invoke via `sh`
+sh gradlew assembleDebug        # build (`./gradlew` works too)
 sh gradlew testDebugUnitTest    # unit tests (JVM, SubtitleParser)
 sh gradlew lintDebug            # Android lint; fails the build on any error
 sh gradlew --stop               # stop the Gradle daemon (the java process that lingers after a build)
