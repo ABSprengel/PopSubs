@@ -31,6 +31,9 @@ Each of these exists because the alternative broke something. Changing one shoul
 - **The playback position survives recreation.** `onSaveInstanceState` carries the file URI and
   position; `onCreate` restores through that path instead of re-reading the `ACTION_VIEW` intent.
   If you add state worth keeping across a locale/dark-mode/font-scale change, it goes there.
+- **Every file load goes through `loadSubtitleFromUri`**, which bumps `loadGeneration`; a parse
+  result whose generation is stale is dropped. The restore position is that function's argument,
+  not a field set beside the call, so a superseded restore cannot seek the next file.
 - `isOverlayUIShown` starts **false** and tracks whether an overlay is actually up; toggling it off
   stops the service. Keep the flag and the real service state in agreement: any path where the
   service stops *itself* goes through `stopSelfAndNotify()`, which broadcasts

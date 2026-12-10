@@ -17,11 +17,6 @@ Waydroid answered more than expected, but these still need real hardware or a ne
 
 ## 2. Optional cleanups (low priority, no rush)
 
-- **Loads have no request token.** `loadAndParseSubtitleFile` posts its result back unconditionally,
-  so opening a second file while the first parse is still in flight lets the first result install
-  its cues anyway. Pre-existing; the window is small (parsing is fast and the picker takes seconds),
-  but the restore path now issues a load automatically at `onCreate`. Fix would be a monotonically
-  increasing load id, compared before applying the result.
 - **`isFullscreen` is not restored.** `onSaveInstanceState` carries the file URI and position but not
   the fullscreen flag, so a locale/dark-mode/font-scale change drops the user back to the windowed
   view. One more boolean, plus re-entering fullscreen after the restore completes.

@@ -122,6 +122,13 @@ class MainActivity : AppCompatActivity() {
      */
     private var currentCueText: String = ""
 
+    /**
+     * Bumped by every [loadSubtitleFromUri]. A parse result carries the value it started with and
+     * is dropped if a newer load has begun since, so it cannot install its cues or toast over the
+     * file the user picked after it.
+     */
+    private var loadGeneration = 0
+
     /** Position to seek to once the restored file finishes parsing; see [onSaveInstanceState]. */
     private var pendingRestorePositionMs: Long? = null
 
@@ -277,8 +284,10 @@ class MainActivity : AppCompatActivity() {
         // carries the position with it.
         val restoredUri = savedInstanceState?.getString(STATE_URI)
         if (restoredUri != null) {
-            pendingRestorePositionMs = savedInstanceState.getLong(STATE_POSITION_MS)
-            loadSubtitleFromUri(Uri.parse(restoredUri))
+            loadSubtitleFromUri(
+                Uri.parse(restoredUri),
+                restorePositionMs = savedInstanceState.getLong(STATE_POSITION_MS)
+            )
         } else {
             handleViewIntent(intent)
         }
@@ -366,7 +375,14 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("Range") private fun getFileName(uri: Uri): String? { var f: String? = null; try { contentResolver.query(uri, null, null, null, null)?.use { c -> if (c.moveToFirst()) { val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (i != -1) f = c.getString(i) } } } catch (e: Exception) { Log.e(TAG, "getFileName error: $uri", e) }; if (f == null) { f = uri.path; val cut = f?.lastIndexOf('/'); if (cut != -1 && cut != null) { f = f?.substring(cut + 1) } }; return f }
     private fun openFilePicker() { val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }; selectSubtitleFileLauncher.launch(i) }
 
-    private fun loadSubtitleFromUri(uri: Uri) {
+    /**
+     * [restorePositionMs] is set only by the recreation path. Every load replaces the pending
+     * position with its own, so a restore that is superseded before it finishes cannot hand its
+     * position to the file opened after it.
+     */
+    private fun loadSubtitleFromUri(uri: Uri, restorePositionMs: Long? = null) {
+        loadGeneration++
+        pendingRestorePositionMs = restorePositionMs
         selectedFileUri = uri
         val fileName = getFileName(uri)
         resetPlayback()
@@ -396,6 +412,7 @@ class MainActivity : AppCompatActivity() {
         subtitleCues = emptyList()
         durationMs = 0L
         setControlsEnabled(false)
+        val generation = loadGeneration
         parseExecutor.execute {
             val outcome: Result<Pair<SubtitleParser.Format, SubtitleParser.Result>> = runCatching {
                 val text = contentResolver.openInputStream(uri)?.use { SubtitleParser.readText(it) }
@@ -406,6 +423,10 @@ class MainActivity : AppCompatActivity() {
             }
             handler.post {
                 if (isFinishing || isDestroyed) return@post
+                if (generation != loadGeneration) {
+                    logD(TAG) { "Discarding stale load of $fileName (superseded)." }
+                    return@post
+                }
                 outcome.fold(
                     onSuccess = { (resolved, result) -> onSubtitlesParsed(resolved, result) },
                     onFailure = { e -> onSubtitleLoadFailed(e, fileName) }
