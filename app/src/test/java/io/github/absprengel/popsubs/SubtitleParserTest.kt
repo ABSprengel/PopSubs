@@ -314,5 +314,35 @@ class SubtitleParserTest {
         )
         assertEquals(listOf("Real"), result.cues.map { it.text })
     }
+
+    // --- Encodings ---
+
+    private val srtSample = "1\n00:00:01,000 --> 00:00:02,000\nCafé, naïve, ½ — déjà vu\n"
+
+    private fun readSrt(bytes: ByteArray) =
+        srt(SubtitleParser.readText(bytes.inputStream())).cues.map { it.text }
+
+    @Test
+    fun `reads utf-8 without a bom`() {
+        assertEquals(listOf("Café, naïve, ½ — déjà vu"), readSrt(srtSample.toByteArray(Charsets.UTF_8)))
+    }
+
+    @Test
+    fun `reads utf-16 little endian with a bom`() {
+        val bytes = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + srtSample.toByteArray(Charsets.UTF_16LE)
+        assertEquals(listOf("Café, naïve, ½ — déjà vu"), readSrt(bytes))
+    }
+
+    @Test
+    fun `reads utf-16 big endian with a bom`() {
+        val bytes = byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + srtSample.toByteArray(Charsets.UTF_16BE)
+        assertEquals(listOf("Café, naïve, ½ — déjà vu"), readSrt(bytes))
+    }
+
+    @Test
+    fun `falls back to windows-1252 when the bytes are not valid utf-8`() {
+        val bytes = srtSample.toByteArray(charset("windows-1252"))
+        assertEquals(listOf("Café, naïve, ½ — déjà vu"), readSrt(bytes))
+    }
 }
 

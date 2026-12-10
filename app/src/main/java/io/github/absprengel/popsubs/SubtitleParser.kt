@@ -5,6 +5,10 @@ import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 
 /** One timed subtitle block. Times are media-time milliseconds. */
 data class SubtitleCue(val startTimeMs: Long, val endTimeMs: Long, val text: String)
@@ -60,7 +64,32 @@ object SubtitleParser {
                 out.write(buffer, 0, n)
             }
         }
-        return out.toByteArray().toString(Charsets.UTF_8)
+        return decodeText(out.toByteArray())
+    }
+
+    /**
+     * A UTF-16 byte order mark selects UTF-16 (Windows tools write it when saving as "Unicode").
+     * Otherwise strict UTF-8; bytes that are not valid UTF-8 are read as Windows-1252, the usual
+     * encoding of older Western-European SRT files, instead of becoming U+FFFD replacement chars.
+     * A UTF-8 BOM is kept here and stripped by the parsers.
+     */
+    internal fun decodeText(bytes: ByteArray): String {
+        if (bytes.size >= 2) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            if (b0 == 0xFF && b1 == 0xFE) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+            if (b0 == 0xFE && b1 == 0xFF) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        }
+        return try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        } catch (e: CharacterCodingException) {
+            Log.w(TAG, "Not valid UTF-8, reading as windows-1252")
+            String(bytes, Charset.forName("windows-1252"))
+        }
     }
 
     /** Resolve a format from a file name, or null if the extension is not one we handle. */
