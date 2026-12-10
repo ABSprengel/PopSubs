@@ -279,13 +279,13 @@ class MainActivity : AppCompatActivity() {
             overlayStoppedReceiver, IntentFilter(OverlayService.ACTION_OVERLAY_STOPPED)
         )
 
+        // Fullscreen does not depend on a loaded file, so it comes back at once.
+        if (savedInstanceState?.getBoolean(STATE_FULLSCREEN) == true) enterFullscreen()
+
         // A recreation the configChanges list does not cover (locale, dark mode, font scale)
         // delivers the same ACTION_VIEW intent again. Reloading from the intent would drop the
         // user back to 00:00, so a restored instance goes through the saved state instead, which
         // carries the position with it.
-        // Fullscreen does not depend on a loaded file, so it comes back at once.
-        if (savedInstanceState?.getBoolean(STATE_FULLSCREEN) == true) enterFullscreen()
-
         val restoredUri = savedInstanceState?.getString(STATE_URI)
         if (restoredUri != null) {
             loadSubtitleFromUri(
