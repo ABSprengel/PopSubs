@@ -54,17 +54,19 @@ There are two ways to get the app:
     * Run on an Android device or emulator (API 21+).
     * Unit tests: `sh gradlew testDebugUnitTest` (covers the VTT/SRT parsers).
 
-    Debug builds need no extra setup. **Signed release** builds additionally need these keys in
-    `local.properties` (gitignored — never commit them or the keystore):
+    Debug builds need no extra setup and no password; they are signed with Android's standard debug key.
+
+    `sh gradlew assembleRelease` always produces an **unsigned** release APK.
+    To get a signed one, run `bash scripts/release.sh`: it builds the release APK, asks for the keystore password, signs it with `apksigner`, and writes `app/build/outputs/apk/release/app-release.apk`.
+    It needs these two keys in `local.properties` (gitignored; never commit it or the keystore):
 
     ```properties
     signing.storeFile=/absolute/path/to/keystore.jks   # or a path relative to the repo root
-    signing.storePassword=…
     signing.keyAlias=…
-    signing.keyPassword=…
     ```
 
-    Without them the release build is simply left unsigned; nothing else breaks.
+    The password is never stored: don't add it to `local.properties` or the build files.
+    To create a keystore: `keytool -genkeypair -v -keystore app/popsubs.jks -storetype PKCS12 -alias popsubs -keyalg RSA -keysize 4096 -validity 10000`.
 
 2.  **Download Pre-built APK (easiest):**
     * Go to the **[Releases page](../../releases/latest)** and download `app-release.apk`.
