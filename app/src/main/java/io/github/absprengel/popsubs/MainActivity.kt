@@ -497,6 +497,11 @@ class MainActivity : AppCompatActivity() {
             }
             is StreamUnavailableException ->
                 Toast.makeText(this, R.string.toast_stream_failed, Toast.LENGTH_LONG).show()
+            is SubtitleParser.FileTooLargeException -> Toast.makeText(
+                this,
+                getString(R.string.toast_file_too_large, fileName, error.limitBytes / (1024 * 1024)),
+                Toast.LENGTH_LONG
+            ).show()
             else -> {
                 val message = error.message ?: error.javaClass.simpleName
                 Toast.makeText(this, getString(R.string.toast_load_error, message), Toast.LENGTH_LONG).show()

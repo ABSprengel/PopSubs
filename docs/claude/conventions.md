@@ -2,6 +2,9 @@
 
 Each of these exists because the alternative broke something. Changing one should be deliberate.
 
+- **File contents are read only through `SubtitleParser.readText`**, which refuses anything over
+  `MAX_FILE_BYTES`. A video opened through the catch-all MIME filter used to be read whole until
+  the heap ran out (`OutOfMemoryError`, observed on Waydroid 2026-12-10).
 - **Both** parsers must strip the UTF-8 BOM (`"﻿"`) — it is not stripped by `BufferedReader`, and
   leaving it in made SRT's leading index read as `"﻿1"`, silently dropping the whole first cue.
   There are regression tests for this; keep them passing.

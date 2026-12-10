@@ -3,6 +3,7 @@ package io.github.absprengel.popsubs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -235,5 +236,38 @@ class SubtitleParserTest {
             SubtitleParser.detectFormat("1\n00:00:01.000 --> 00:00:02.000\nHi\n")
         )
         assertNull(SubtitleParser.detectFormat("just some prose\nwith no timings\n"))
+    }
+
+    // --- Reading ---
+
+    @Test
+    fun `reads input up to the size limit`() {
+        val text = SubtitleParser.readText("WEBVTT\n".byteInputStream(), maxBytes = 7)
+        assertEquals("WEBVTT\n", text)
+    }
+
+    @Test
+    fun `refuses input over the size limit instead of reading it whole`() {
+        try {
+            SubtitleParser.readText("WEBVTT\n!".byteInputStream(), maxBytes = 7)
+            fail("expected FileTooLargeException")
+        } catch (e: SubtitleParser.FileTooLargeException) {
+            assertEquals(7, e.limitBytes)
+        }
+    }
+
+    @Test
+    fun `the default limit stops a stream far larger than any subtitle file`() {
+        // Endless stream: without the cap this would read until the heap ran out.
+        val endless = object : java.io.InputStream() {
+            override fun read(): Int = 'x'.code
+            override fun read(b: ByteArray, off: Int, len: Int): Int { b.fill('x'.code.toByte(), off, off + len); return len }
+        }
+        try {
+            SubtitleParser.readText(endless)
+            fail("expected FileTooLargeException")
+        } catch (e: SubtitleParser.FileTooLargeException) {
+            assertEquals(SubtitleParser.MAX_FILE_BYTES, e.limitBytes)
+        }
     }
 }

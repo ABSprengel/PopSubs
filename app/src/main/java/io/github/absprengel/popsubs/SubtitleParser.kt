@@ -2,6 +2,8 @@ package io.github.absprengel.popsubs
 
 import android.util.Log
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 
 /** One timed subtitle block. Times are media-time milliseconds. */
@@ -36,7 +38,30 @@ object SubtitleParser {
         Format.SRT -> parseSrt(text.reader().buffered())
     }
 
-    fun readText(input: InputStream): String = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+    /**
+     * Largest file [readText] accepts. Real subtitle files are well under 1 MB; without a cap,
+     * opening a video through the catch-all MIME filter read it whole and ran the heap out of memory.
+     */
+    const val MAX_FILE_BYTES = 10 * 1024 * 1024
+
+    /** Thrown by [readText] for input longer than its limit. */
+    class FileTooLargeException(val limitBytes: Int) :
+        IOException("Input exceeds $limitBytes bytes")
+
+    /** Reads [input] whole, refusing anything longer than [maxBytes] before it is decoded. */
+    fun readText(input: InputStream, maxBytes: Int = MAX_FILE_BYTES): String {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        input.use {
+            while (true) {
+                val n = it.read(buffer)
+                if (n < 0) break
+                if (out.size() + n > maxBytes) throw FileTooLargeException(maxBytes)
+                out.write(buffer, 0, n)
+            }
+        }
+        return out.toByteArray().toString(Charsets.UTF_8)
+    }
 
     /** Resolve a format from a file name, or null if the extension is not one we handle. */
     fun formatForFileName(fileName: String): Format? = when {
