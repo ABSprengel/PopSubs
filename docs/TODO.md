@@ -10,8 +10,6 @@ the commits of 2026-08-03, which is when most of this list was worked through on
 Waydroid answered more than expected, but these still need real hardware or a newer emulator:
 
 - **Whether the foreground overlay survives** OEM battery management (Samsung/Xiaomi).
-- **Rotation into landscape.** Waydroid was driven at a fixed 1920×1036, so `configChanges`
-  handling of a genuine device rotation was never exercised.
 
 ## 2. Optional cleanups (low priority, no rush)
 
