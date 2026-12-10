@@ -56,7 +56,10 @@
     <string name="toast_selection_cancelled">File selection cancelled</string>
     <string name="toast_not_subtitle">Not a VTT or SRT file (%1$s)</string>
     <string name="toast_no_filename">Could not read the file name.</string>
-    <string name="toast_cues_loaded">%1$s loaded: %2$d cues</string>
+    <plurals name="toast_cues_loaded">
+        <item quantity="one">%1$s loaded: %2$d cue</item>
+        <item quantity="other">%1$s loaded: %2$d cues</item>
+    </plurals>
     <string name="toast_no_cues">No subtitle cues found in that file.</string>
     <string name="toast_stream_failed">Could not open the file.</string>
     <string name="toast_load_error">Error loading file: %1$s</string>
@@ -69,4 +72,18 @@
     <string name="caption_ready">[Ready to play]</string>
     <string name="caption_finished">[Playback finished]</string>
     <string name="caption_error">[Error loading file]</string>
+
+    <!-- Moved out of layouts; the non-language ones are not translatable. -->
+    <string name="time_zero" translatable="false">00:00.000</string>
+    <string name="caption_placeholder">[Subtitles will appear here]</string>
+    <string name="seek_minus_5" translatable="false">-5</string>
+    <string name="seek_minus_0_7" translatable="false">-0.7</string>
+    <string name="seek_minus_0_1" translatable="false">-0.1</string>
+    <string name="seek_plus_0_1" translatable="false">+0.1</string>
+    <string name="seek_plus_0_7" translatable="false">+0.7</string>
+    <string name="seek_plus_5" translatable="false">+5</string>
+    <string name="time_format_mmss_ms">MM:SS.mmm  (e.g. 03:45.678)</string>
+    <string name="time_format_mmss">MM:SS  (e.g. 03:45)</string>
+    <string name="time_format_hmmss_ms">H:MM:SS.mmm  (e.g. 0:03:45.678)</string>
+    <string name="time_format_hmmss">H:MM:SS  (e.g. 0:03:45)</string>
 </resources>

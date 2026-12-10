@@ -1,6 +1,6 @@
 # Architecture
 
-Everything runs out of three classes plus one settings helper:
+The app is these source files under `app/src/main/java/io/github/absprengel/popsubs/`:
 
 - `MainActivity.kt` — owns the app shell: file picking, the **playback clock**, the UI, the settings
   bottom sheet, and fullscreen mode.

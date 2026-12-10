@@ -89,7 +89,7 @@
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="20dp"
                 android:fontFamily="monospace"
-                android:text="00:00.000"
+                android:text="@string/time_zero"
                 android:textAppearance="?attr/textAppearanceHeadline6" />
 
             <TextView
@@ -101,7 +101,7 @@
                 android:gravity="center"
                 android:minLines="3"
                 android:padding="8dp"
-                android:text="[Subtitles will appear here]"
+                android:text="@string/caption_placeholder"
                 android:textAppearance="?attr/textAppearanceBody1" />
 
             <com.google.android.material.slider.Slider
@@ -132,7 +132,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:enabled="false"
-                    android:text="-5" />
+                    android:text="@string/seek_minus_5" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/buttonSeekM07s"
@@ -141,7 +141,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:enabled="false"
-                    android:text="-0.7" />
+                    android:text="@string/seek_minus_0_7" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/buttonSeekM01s"
@@ -150,7 +150,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:enabled="false"
-                    android:text="-0.1" />
+                    android:text="@string/seek_minus_0_1" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/buttonSeekP01s"
@@ -159,7 +159,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:enabled="false"
-                    android:text="+0.1" />
+                    android:text="@string/seek_plus_0_1" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/buttonSeekP07s"
@@ -168,7 +168,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:enabled="false"
-                    android:text="+0.7" />
+                    android:text="@string/seek_plus_0_7" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/buttonSeekP5s"
@@ -177,7 +177,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:enabled="false"
-                    android:text="+5" />
+                    android:text="@string/seek_plus_5" />
             </LinearLayout>
 
             <!-- Controls row: Prev, Play/Pause, Reset, Next -->

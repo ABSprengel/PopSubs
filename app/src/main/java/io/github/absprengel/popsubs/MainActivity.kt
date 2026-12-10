@@ -24,6 +24,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import java.util.Locale
 import java.util.concurrent.Executors
 import android.os.Build
 import android.provider.Settings
@@ -34,11 +35,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.slider.Slider // Import Slider
+import com.google.android.material.slider.Slider
 import com.google.android.material.slider.Slider.OnSliderTouchListener
 import com.google.android.material.switchmaterial.SwitchMaterial
 import android.view.View
-import android.view.WindowManager // *** Import for Keep Screen On ***
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 
@@ -337,7 +338,6 @@ class MainActivity : AppCompatActivity() {
         intent.data?.let { loadSubtitleFromUri(it) }
     }
 
-    // *** ADDED Keep Screen On flag clearing ***
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(updateRunnable)
@@ -461,7 +461,9 @@ class MainActivity : AppCompatActivity() {
         }
         Toast.makeText(
             this,
-            getString(R.string.toast_cues_loaded, format.name, subtitleCues.size),
+            resources.getQuantityString(
+                R.plurals.toast_cues_loaded, subtitleCues.size, format.name, subtitleCues.size
+            ),
             Toast.LENGTH_SHORT
         ).show()
 
@@ -823,10 +825,10 @@ class MainActivity : AppCompatActivity() {
         val m = (totalSec / 60) % 60
         val h = totalSec / 3600
         return when (timeFormatIndex) {
-            AppSettings.TIME_FORMAT_MMSS    -> String.format("%02d:%02d", m + h * 60, s)
-            AppSettings.TIME_FORMAT_HMMSSMS -> String.format("%d:%02d:%02d.%03d", h, m, s, ms)
-            AppSettings.TIME_FORMAT_HMMSS   -> String.format("%d:%02d:%02d", h, m, s)
-            else                            -> String.format("%02d:%02d.%03d", m + h * 60, s, ms)
+            AppSettings.TIME_FORMAT_MMSS    -> String.format(Locale.ROOT, "%02d:%02d", m + h * 60, s)
+            AppSettings.TIME_FORMAT_HMMSSMS -> String.format(Locale.ROOT, "%d:%02d:%02d.%03d", h, m, s, ms)
+            AppSettings.TIME_FORMAT_HMMSS   -> String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s)
+            else                            -> String.format(Locale.ROOT, "%02d:%02d.%03d", m + h * 60, s, ms)
         }
     }
 
