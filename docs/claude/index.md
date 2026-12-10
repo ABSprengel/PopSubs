@@ -1,6 +1,6 @@
 # docs/claude — map
 
-- [architecture.md](architecture.md) — the four classes and how they fit together: playback
+- [architecture.md](architecture.md) — the source files and how they fit together: playback
   clock, caption styling, fullscreen mode, settings UI.
 - [conventions.md](conventions.md) — rules and gotchas, each one because the alternative broke
   something. Read before touching parsing, the overlay, or settings.

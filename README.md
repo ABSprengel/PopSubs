@@ -84,7 +84,7 @@ There are two ways to get the app:
 2.  Use **Play/Pause**, **Reset**, the seek **slider**, **⏮/⏭** cue buttons, and the **±** seek buttons to control playback.
 3.  Tap the **gear** icon to open Settings (caption size/colors, playback speed, time format, screen-awake, timing padding, fullscreen background).
 4.  Tap the **fullscreen** icon for a distraction-free caption view; tap the screen for controls, press Back to exit.
-5.  Tap **Toggle Overlay** (grant permission if needed) to show/hide the floating subtitles over other apps.
+5.  Tap **Show Overlay** (grant permission if needed) to float the subtitles over other apps; **Hide Overlay**, or **Stop** in its notification, removes them.
 
 ## Known Issues / Limitations
 

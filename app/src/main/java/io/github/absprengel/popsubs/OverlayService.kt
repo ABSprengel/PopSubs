@@ -22,7 +22,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
-import androidx.localbroadcastmanager.content.LocalBroadcastManager // Use LocalBroadcastManager
+import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import io.github.absprengel.popsubs.AppSettings.captionTextSizeSp
 import io.github.absprengel.popsubs.AppSettings.captionTextColor
 import io.github.absprengel.popsubs.AppSettings.captionBoxColor
@@ -125,12 +125,12 @@ class OverlayService : Service() {
                 WindowManager.LayoutParams.WRAP_CONTENT, // Width
                 WindowManager.LayoutParams.WRAP_CONTENT, // Height
                 layoutFlag, // Type based on Android version
-                // Flags: Not focusable, not touchable (for now), stays within screen bounds
+                // Not focusable and not touchable, so taps pass through to the app underneath
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT // Allow background transparency
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL // Position: Bottom Center
-                y = 100 // Offset from bottom edge (adjust as needed)
+                y = 100 // px above the bottom edge
             }
 
             // Add the view to the window manager
@@ -247,8 +247,7 @@ class OverlayService : Service() {
         }
     }
 
-    // *** THIS FUNCTION CONTAINS THE LOGIC TO HIDE/SHOW BASED ON TEXT ***
-    // Function to update the text view in the overlay
+    /** Shows [text] in the overlay, or hides the whole overlay window when it is blank. */
     private fun updateSubtitleText(text: String) {
         // Check if views are initialized before accessing them
         // This prevents crashes if update is called before onCreate finishes or after onDestroy starts

@@ -35,11 +35,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.slider.Slider // Import Slider
+import com.google.android.material.slider.Slider
 import com.google.android.material.slider.Slider.OnSliderTouchListener
 import com.google.android.material.switchmaterial.SwitchMaterial
 import android.view.View
-import android.view.WindowManager // *** Import for Keep Screen On ***
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 
@@ -338,7 +338,6 @@ class MainActivity : AppCompatActivity() {
         intent.data?.let { loadSubtitleFromUri(it) }
     }
 
-    // *** ADDED Keep Screen On flag clearing ***
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(updateRunnable)

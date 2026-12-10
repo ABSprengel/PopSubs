@@ -11,7 +11,7 @@ Kotlin, single module `app`, namespace `io.github.absprengel.popsubs`.
 
 - [docs/claude/index.md](docs/claude/index.md) — map of the docs below.
 - [docs/claude/testing.md](docs/claude/testing.md) — build, run, test, SDK and signing setup.
-- [docs/claude/architecture.md](docs/claude/architecture.md) — the four classes, the playback
+- [docs/claude/architecture.md](docs/claude/architecture.md) — the source files, the playback
   clock, caption styling, fullscreen, settings UI.
 - [docs/claude/conventions.md](docs/claude/conventions.md) — gotchas that have already caused
   bugs. **Read this before changing parsing, the overlay, or settings.**
