@@ -32,6 +32,7 @@ Position is derived from `System.nanoTime()`:
   gives the first active cue's **index** (or -1), used for cue skipping; `captionAt` gives the
   **text**, joining every overlapping cue one per line. `MainActivity` reaches them through
   `findCueIndexForTime()` / `captionTextAt()`.
+- Play at the end (position ≥ `durationMs + postRollMs`) restarts from 0.
 - All position changes go through `seekTo()`, which keeps `currentCueIndex`, the clock, the slider,
   the caption and the overlay in sync. Add new seek affordances by calling it, not by poking
   `pausedElapsedTimeMillis` directly.

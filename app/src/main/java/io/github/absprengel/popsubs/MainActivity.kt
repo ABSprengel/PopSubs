@@ -613,6 +613,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPlayback() {
         if (subtitleCues.isEmpty()) return
+        // Play at the end starts over, as in a media player. Resuming from there finished again
+        // on the next tick, so the button did nothing until Reset.
+        if (pausedElapsedTimeMillis >= durationMs + postRollMs) {
+            pausedElapsedTimeMillis = 0L
+            currentCueIndex = -1
+            if (!sliderPlayback.isPressed) sliderPlayback.value = 0.0f
+        }
         isPlaying = true
         setPlayButtonState(true) // Set icon to Pause
         applyKeepScreenFlag()
