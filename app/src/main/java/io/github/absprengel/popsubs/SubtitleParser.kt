@@ -134,7 +134,7 @@ object SubtitleParser {
             val start = timeToMillis(parts[0].trim())
             // The end timestamp may be followed by cue settings (e.g. "align:start").
             val end = timeToMillis(parts[1].trim().split(Regex("\\s+"))[0])
-            val text = readTextBlock(reader)
+            val text = cleanVttText(readTextBlock(reader))
             when {
                 start == null || end == null || text.isEmpty() -> Log.w(TAG, "Bad VTT cue: $timingLine")
                 end <= start -> Log.w(TAG, "VTT end <= start: $timingLine")
@@ -172,7 +172,7 @@ object SubtitleParser {
                 // SRT uses a comma as the decimal separator.
                 val start = timeToMillis(parts[0].trim().replace(',', '.'))
                 val end = timeToMillis(parts[1].trim().split(Regex("\\s+"))[0].replace(',', '.'))
-                val text = readTextBlock(reader)
+                val text = cleanSrtText(readTextBlock(reader))
                 if (start != null && end != null && text.isNotEmpty() && end > start) {
                     cues.add(SubtitleCue(start, end, text))
                 } else {
@@ -199,6 +199,37 @@ object SubtitleParser {
         }
         return text.toString()
     }
+
+    // --- Cue markup ---
+    //
+    // Captions are shown as plain text, so markup is stripped rather than rendered. A tag must
+    // start with a letter or '/' after '<', so a bare "x < y" in dialogue is left alone.
+
+    private val tagRegex = Regex("</?[A-Za-z][^<>]*>")
+    private val vttTimestampTagRegex = Regex("<\\d{1,2}(:\\d{2}){1,2}\\.\\d{3}>")
+    private val assOverrideRegex = Regex("\\{\\\\[^}]*\\}")
+    private val numericEntityRegex = Regex("&#(x[0-9A-Fa-f]+|\\d+);")
+    private val namedEntities = mapOf(
+        "&lt;" to "<", "&gt;" to ">", "&nbsp;" to "\u00A0", "&lrm;" to "\u200E",
+        "&rlm;" to "\u200F", "&quot;" to "\"", "&apos;" to "'"
+    )
+
+    /** WebVTT: drop voice/class/style tags and inline timestamps, then decode character references. */
+    internal fun cleanVttText(text: String): String {
+        var out = text.replace(vttTimestampTagRegex, "").replace(tagRegex, "")
+        out = numericEntityRegex.replace(out) { m ->
+            val v = m.groupValues[1]
+            val code = if (v.startsWith("x")) v.drop(1).toIntOrNull(16) else v.toIntOrNull()
+            if (code != null && Character.isValidCodePoint(code)) String(Character.toChars(code)) else m.value
+        }
+        for ((entity, char) in namedEntities) out = out.replace(entity, char)
+        // &amp; last, so "&amp;lt;" becomes the literal "&lt;" rather than "<".
+        return out.replace("&amp;", "&").trim()
+    }
+
+    /** SubRip: drop HTML-style tags and ASS override blocks such as `{\an8}`. */
+    internal fun cleanSrtText(text: String): String =
+        text.replace(assOverrideRegex, "").replace(tagRegex, "").trim()
 
     // --- Timestamps ---
 

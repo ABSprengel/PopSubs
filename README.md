@@ -88,7 +88,7 @@ There are two ways to get the app:
 
 ## Known Issues / Limitations
 
-* Subtitle parsers are relatively basic; may not support all advanced VTT/SRT features (e.g., complex styling, positioning tags).
+* Captions are shown as plain text: styling markup (VTT voice/class tags, `<i>`, `<font>`, SRT `{\an8}` positioning) is stripped rather than rendered, and cue positioning is ignored.
 * Playback is simulated; **not** synchronized with external video/audio players.
 * Basic error handling for malformed files.
 * Overlay cannot be repositioned, and fullscreen backgrounds are solid colors only.

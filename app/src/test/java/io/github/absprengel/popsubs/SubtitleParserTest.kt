@@ -270,4 +270,49 @@ class SubtitleParserTest {
             assertEquals(SubtitleParser.MAX_FILE_BYTES, e.limitBytes)
         }
     }
+
+    // --- Markup ---
+
+    @Test
+    fun `strips vtt voice, class and style tags and decodes entities`() {
+        val result = vtt(
+            "WEBVTT\n\n00:00.000 --> 00:01.000\n" +
+                "<v Bob>Fish &amp; chips? <i>Really</i>, <c.yellow>Bob</c>?</v>\n"
+        )
+        assertEquals("Fish & chips? Really, Bob?", result.cues.single().text)
+    }
+
+    @Test
+    fun `strips vtt inline timestamps and keeps escaped angle brackets`() {
+        val result = vtt(
+            "WEBVTT\n\n00:00.000 --> 00:02.000\n" +
+                "One <00:00:01.000>two &lt;3&gt; &nbsp;x\n"
+        )
+        assertEquals("One two <3> \u00A0x", result.cues.single().text)
+    }
+
+    @Test
+    fun `keeps a bare less-than sign that is not a tag`() {
+        val result = srt("1\n00:00:00,000 --> 00:00:01,000\nx < y and y > z\n")
+        assertEquals("x < y and y > z", result.cues.single().text)
+    }
+
+    @Test
+    fun `strips srt html tags and ass override blocks`() {
+        val result = srt(
+            "1\n00:00:00,000 --> 00:00:01,000\n" +
+                "{\\an8}<i>Upstairs</i> <font color=\"#ffff00\">now</font>\n<b>Go</b>\n"
+        )
+        assertEquals("Upstairs now\nGo", result.cues.single().text)
+    }
+
+    @Test
+    fun `drops a cue whose text is only markup`() {
+        val result = srt(
+            "1\n00:00:00,000 --> 00:00:01,000\n{\\an8}<i></i>\n\n" +
+                "2\n00:00:02,000 --> 00:00:03,000\nReal\n"
+        )
+        assertEquals(listOf("Real"), result.cues.map { it.text })
+    }
 }
+
