@@ -1,22 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The overlay window's whole content: the caption box. CaptionLines adds one TextView per
+     caption line; the service hides the box once the last line has left. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/overlayRoot"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:orientation="vertical"
+    android:gravity="center_horizontal"
     android:padding="8dp"
     android:visibility="gone"
-    android:background="#CC000000"> <TextView
-    android:id="@+id/textViewOverlaySubtitle"
-    android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
-    android:text=""
-    android:textColor="#FFFFFF"
-    android:textSize="18sp"
-    android:gravity="center"
-    android:shadowColor="#000000"
-    android:shadowDx="1"
-    android:shadowDy="1"
-    android:shadowRadius="2" />
-
-</LinearLayout>
+    android:background="#CC000000" />

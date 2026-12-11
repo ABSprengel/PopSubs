@@ -12,7 +12,7 @@ Each of these exists because the alternative broke something. Changing one shoul
   re-add unconditional `FLAG_KEEP_SCREEN_ON`.
 - Overlay ↔ activity communication is `LocalBroadcastManager` only (actions on `OverlayService`).
   `sendSubtitleUpdate()` de-duplicates against `lastSentCaption` — the playback loop calls it 20×/s
-  and most ticks carry the same text. Reset `lastSentCaption` whenever the service restarts.
+  and most ticks carry the same lines. Reset `lastSentCaption` whenever the service restarts.
 - **Startup handshake:** `Service.onCreate` is dispatched through the main-thread queue, so anything
   broadcast right after `startService()` arrives *before* `OverlayService` has registered its
   receiver and is lost. The service therefore broadcasts `ACTION_REQUEST_STATE` once it is
@@ -22,11 +22,22 @@ Each of these exists because the alternative broke something. Changing one shoul
   instances both register `overlayStateRequestReceiver` and both answer the handshake, the stale
   one with an empty caption — the overlay then shows whichever reply landed last. Don't relax the
   launch mode; route second files through `onNewIntent`.
-- **Captions and status placeholders are different things.** `setCaptionText()` is for real cue
-  text and updates `currentCueText`, which is what the overlay mirrors. `setStatusText()` is for
+- **Captions and status placeholders are different things.** `setCaptionLines()` is for real cue
+  lines and updates `currentLines`, which is what the overlay mirrors. `setStatusText()` is for
   `[Ready to play]` / `[Loading…]` / `[Playback finished]` / `[Error loading file]`: in-app views
-  only, and it clears `currentCueText`. Never read the caption back out of `textViewSubtitle` —
-  that is the bug this replaced.
+  only, shown instantly as a single line keyed `STATUS_LINE_KEY`, and it clears `currentLines`.
+  Never read the caption back out of the views — that is the bug this replaced.
+- **Only playback animates a caption change.** The playback loop passes `animate = true`; seeks,
+  playback start, status text, a timeline rebuild and the overlay's state reply pass `false`, so a
+  scrub never shows fades of captions that no longer belong to the position.
+- **A caption line's identity is its cue index**, not its text. `CaptionLines` keeps a line that
+  stays on screen untouched while others enter or leave; keying by text would re-animate a line
+  whenever a neighbour with equal text came or went, and keying by position would blink the first
+  line when a second stacks on.
+- **The overlay hides only after its last line has left.** `CaptionLines`' empty callback sets
+  `overlayView` `GONE`; hiding it directly on an empty caption cuts the fade-out off.
+- **Never build a `CueTimeline` per tick.** Construction compares cue pairs; it is rebuilt in
+  `rebuildTimeline()`, which every timing setting's listener and every cue load must call.
 - **Debug logging goes through `logD(TAG) { … }`** (`Logging.kt`), not `Log.d`. Release builds have
   `isMinifyEnabled = false`, so there is no ProGuard pass to strip logs, and the playback loop runs
   20×/s. `Log.w`/`Log.e` on real error paths stay as they are. This is why

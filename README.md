@@ -19,6 +19,8 @@ On top of the original, this fork adds:
 * **Caption styling:** adjustable text size, text color, and caption box color — applied to the in-app view, the floating overlay, and fullscreen.
 * **Playback speed** control (0.5×–2.0×).
 * **Timing padding:** show captions earlier (pre-roll) and keep them on screen longer (post-roll).
+* **Overlap hand-over:** two lines overlapping for less than a set time (sloppy file timing, or pre-roll reaching into the previous line) are shown one after the other instead of stacked, with the shared time split by text length so both read at the same speed.
+* **Line transitions:** caption lines fade in and out, and the remaining lines glide into place when one stacks on or leaves; duration (0–1 s, 0 = instant) and curve (linear, ease in, ease out, ease in-out) are configurable. Follows the system's "remove animations" setting.
 * **Keep-screen-awake** is now an on/off setting.
 * **Fullscreen presentation mode** (works in landscape) that shows only the caption over a solid, user-chosen background color.
 * **Open from other apps:** tap a `.vtt` or `.srt` file in any file manager to open it directly in PopSubs.
@@ -37,7 +39,7 @@ This project was inspired by the lack of a simple, dedicated **standalone subtit
 * **Playback controls:** Play/Pause, Reset, seek slider, skip prev/next cue buttons, and fine-grained seek buttons (±5s, ±0.7s, ±0.1s).
 * **Adjustable speed:** 0.5×–2.0× playback speed.
 * **Configurable time format:** `MM:SS.mmm`, `MM:SS`, `H:MM:SS.mmm`, or `H:MM:SS` — with a live example in Settings.
-* **Configurable captions:** Text size, text color, caption box color, and pre-roll/post-roll timing padding.
+* **Configurable captions:** Text size, text color, caption box color, pre-roll/post-roll timing padding, overlap hand-over, and line transitions.
 * **Keep screen awake:** Optional setting that prevents the screen from sleeping during active playback.
 * **Fullscreen mode:** A distraction-free fullscreen/landscape view showing captions over a solid background color.
 * **Floating overlay window:** Displays the current subtitle text in a system overlay that floats above other applications (similar in concept to the **Penguin Subtitle Player** overlay).
@@ -52,7 +54,7 @@ There are two ways to get the app:
     * Open the project in a recent version of Android Studio, or run `sh gradlew assembleDebug`
       (the checked-in `gradlew` is not marked executable, so invoke it via `sh`).
     * Run on an Android device or emulator (API 21+).
-    * Unit tests: `sh gradlew testDebugUnitTest` (covers the VTT/SRT parsers).
+    * Unit tests: `sh gradlew testDebugUnitTest` (covers the VTT/SRT parsers and caption timing).
 
     Debug builds need no extra setup and no password; they are signed with Android's standard debug key.
 

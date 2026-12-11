@@ -31,6 +31,15 @@
     <string name="label_with_sp">%1$s (%2$dsp)</string>
     <string name="label_with_speed">%1$s (%2$sx)</string>
     <string name="label_with_seconds">%1$s (%2$ss)</string>
+    <string name="setting_overlap_limit">Hand over overlaps up to</string>
+    <string name="setting_overlap_limit_hint">Two lines overlapping for less than this (from the file\'s timing or from pre-roll) are shown one after the other instead of stacked. The time is split by text length, so both read at the same speed. 0 = always stack.</string>
+    <string name="setting_transition">Line transition</string>
+    <string name="setting_transition_hint">Lines fade in and out, and the others glide to their new place. 0 = instant.</string>
+    <string name="setting_transition_curve">Transition curve</string>
+    <string name="curve_linear">Linear</string>
+    <string name="curve_ease_in">Ease in</string>
+    <string name="curve_ease_out">Ease out</string>
+    <string name="curve_ease_in_out">Ease in-out</string>
     <string name="time_format_example">Current time: %1$s</string>
 
     <!-- Overlay toggle -->

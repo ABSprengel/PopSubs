@@ -210,7 +210,19 @@ Notes from doing this:
 ## What to actually verify
 
 `SubtitleParser` (parsing, markup, encodings, the size cap) and `CueTimeline` (which caption shows
-when) are the JVM-testable units; the BOM-stripping regression tests live with the parser (see
+when, overlap hand-over) are the JVM-testable units. `CueTimeline`'s overlap rules have a mutation
+check, [scripts/mutate-timeline.sh](scripts/mutate-timeline.sh), which breaks each rule in turn and
+expects `CueTimelineTest` to go red for every one; run it after changing the timeline or its tests.
+
+Caption transitions (`CaptionLines`) are device-only. Waydroid's `animator_duration_scale` was
+observed at `0` (2026-12-11), which makes every transition jump to its end: check it with
+`adb shell settings get global animator_duration_scale` before reading a missing fade as a bug, and
+put the old value back afterwards. A fade is too short for `screencap`; record with
+`adb shell screenrecord --time-limit 5 /sdcard/x.mp4`, pull it, and tile frames of the caption area
+with `ffmpeg` (`crop=…,select='gt(scene\,0.0005)',tile=5x8`). In the log, the overlay's
+`Hiding overlay view` follows the empty caption by the transition time.
+
+The BOM-stripping regression tests live with the parser (see
 [conventions.md](conventions.md)). Everything else — the playback clock, the overlay handshake,
 fullscreen rotation — is only observable on a device or emulator; changes there need a real run,
 not a green test suite.

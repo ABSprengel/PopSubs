@@ -117,6 +117,93 @@
             android:valueFrom="0.0"
             android:valueTo="3000.0" />
 
+        <!-- Overlap hand-over -->
+        <TextView
+            android:id="@+id/labelOverlapLimit"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/setting_overlap_limit" />
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/sliderOverlapLimit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:stepSize="100.0"
+            android:valueFrom="0.0"
+            android:valueTo="3000.0" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/setting_overlap_limit_hint"
+            android:textAppearance="?attr/textAppearanceCaption" />
+
+        <!-- Line transition -->
+        <TextView
+            android:id="@+id/labelTransition"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/setting_transition" />
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/sliderTransition"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:stepSize="50.0"
+            android:valueFrom="0.0"
+            android:valueTo="1000.0" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/setting_transition_hint"
+            android:textAppearance="?attr/textAppearanceCaption" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/setting_transition_curve" />
+
+        <!-- Chip order matches AppSettings.CURVE_* -->
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/chipGroupCurve"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:selectionRequired="true"
+            app:singleSelection="true">
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipCurveLinear"
+                style="@style/Widget.MaterialComponents.Chip.Choice"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/curve_linear" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipCurveEaseIn"
+                style="@style/Widget.MaterialComponents.Chip.Choice"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/curve_ease_in" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipCurveEaseOut"
+                style="@style/Widget.MaterialComponents.Chip.Choice"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/curve_ease_out" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipCurveEaseInOut"
+                style="@style/Widget.MaterialComponents.Chip.Choice"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/curve_ease_in_out" />
+        </com.google.android.material.chip.ChipGroup>
+
         <!-- Time display format -->
         <TextView
             android:layout_width="wrap_content"

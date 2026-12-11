@@ -92,17 +92,17 @@
                 android:text="@string/time_zero"
                 android:textAppearance="?attr/textAppearanceHeadline6" />
 
-            <TextView
-                android:id="@+id/textViewSubtitle"
+            <!-- One TextView per caption line, managed by CaptionLines; the minimum height (three
+                 lines at the current text size) is set in code. -->
+            <LinearLayout
+                android:id="@+id/captionLines"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:layout_marginBottom="10dp"
                 android:gravity="center"
-                android:minLines="3"
-                android:padding="8dp"
-                android:text="@string/caption_placeholder"
-                android:textAppearance="?attr/textAppearanceBody1" />
+                android:orientation="vertical"
+                android:padding="8dp" />
 
             <com.google.android.material.slider.Slider
                 android:id="@+id/sliderPlayback"
@@ -259,21 +259,16 @@
         android:focusable="true"
         android:visibility="gone">
 
-        <TextView
-            android:id="@+id/textViewFullscreenSubtitle"
+        <!-- Caption lines, managed by CaptionLines -->
+        <LinearLayout
+            android:id="@+id/captionLinesFullscreen"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:layout_marginStart="24dp"
             android:layout_marginEnd="24dp"
             android:gravity="center"
-            android:shadowColor="#000000"
-            android:shadowDx="2"
-            android:shadowDy="2"
-            android:shadowRadius="4"
-            android:text=""
-            android:textColor="#FFFFFF"
-            android:textSize="28sp" />
+            android:orientation="vertical" />
 
         <!-- Control bar, toggled by tapping the container -->
         <LinearLayout
