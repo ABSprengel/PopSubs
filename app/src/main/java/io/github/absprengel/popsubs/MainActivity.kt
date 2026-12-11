@@ -42,6 +42,7 @@ import android.view.View
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.chip.ChipGroup
 
 // Settings accessors (extension properties on Context)
 import io.github.absprengel.popsubs.AppSettings.captionTextSizeSp
@@ -53,13 +54,16 @@ import io.github.absprengel.popsubs.AppSettings.preRollMs
 import io.github.absprengel.popsubs.AppSettings.postRollMs
 import io.github.absprengel.popsubs.AppSettings.fullscreenBgColor
 import io.github.absprengel.popsubs.AppSettings.timeFormatIndex
+import io.github.absprengel.popsubs.AppSettings.overlapLimitMs
+import io.github.absprengel.popsubs.AppSettings.transitionMs
+import io.github.absprengel.popsubs.AppSettings.transitionCurve
 
 class MainActivity : AppCompatActivity() {
 
     // --- Constants ---
     companion object {
-        private const val ACTION_UPDATE_SUBTITLE_LOCAL = OverlayService.ACTION_UPDATE_SUBTITLE
-        private const val EXTRA_SUBTITLE_TEXT_LOCAL = OverlayService.EXTRA_SUBTITLE_TEXT
+        /** Key of the single line a status placeholder is shown as; cue keys are indices ≥ 0. */
+        private const val STATUS_LINE_KEY = -1
         private val TAG: String = MainActivity::class.java.simpleName
 
         private const val STATE_URI = "state_subtitle_uri"
@@ -75,7 +79,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var buttonFullscreen: MaterialButton
     private lateinit var textViewFilePath: TextView
     private lateinit var textViewCurrentTime: TextView
-    private lateinit var textViewSubtitle: TextView
+    private lateinit var captionLines: CaptionLines
     private lateinit var buttonPlayPause: MaterialButton
     private lateinit var buttonReset: MaterialButton
     private lateinit var buttonLaunchOverlay: MaterialButton
@@ -88,7 +92,7 @@ class MainActivity : AppCompatActivity() {
 
     // Fullscreen UI
     private lateinit var fullscreenContainer: View
-    private lateinit var textViewFullscreenSubtitle: TextView
+    private lateinit var captionLinesFullscreen: CaptionLines
     private lateinit var fullscreenControls: View
     private lateinit var buttonFsPlayPause: MaterialButton
     private lateinit var buttonFsPrev: MaterialButton
@@ -97,6 +101,9 @@ class MainActivity : AppCompatActivity() {
 
     // --- Subtitle Data ---
     private var subtitleCues: List<SubtitleCue> = emptyList()
+
+    /** Which cues show when; rebuilt by [rebuildTimeline] whenever the cues or timing settings change. */
+    private var timeline: CueTimeline = CueTimeline.EMPTY
     private var selectedFileUri: Uri? = null
 
     /** Latest end time across all cues — cues are sorted by *start*, so last() is not the end. */
@@ -114,15 +121,19 @@ class MainActivity : AppCompatActivity() {
     private var isOverlayUIShown = false
     private var isFullscreen = false
 
-    /** Last caption text broadcast to the overlay, so we only broadcast on an actual change. */
-    private var lastSentCaption: String? = null
+    /** Last caption broadcast to the overlay, so we only broadcast on an actual change. */
+    private var lastSentCaption: List<CaptionLines.Line>? = null
 
     /**
-     * The caption for the current position: cue text, or "" when no cue is active. Kept separately
-     * from the TextViews because those also carry status placeholders, which are not captions —
-     * see [setStatusText]. This is the single source of truth for what the overlay should show.
+     * The caption for the current position, one line per cue, or empty when no cue is shown. Kept
+     * separately from the views because those also carry status placeholders, which are not
+     * captions — see [setStatusText]. This is the single source of truth for what the overlay
+     * should show.
      */
-    private var currentCueText: String = ""
+    private var currentLines: List<CaptionLines.Line> = emptyList()
+
+    /** A status placeholder, not a caption, is on screen; see [setStatusText]. */
+    private var statusShown = true
 
     /**
      * Bumped by every [loadSubtitleFromUri]. A parse result carries the value it started with and
@@ -140,7 +151,7 @@ class MainActivity : AppCompatActivity() {
             logD(TAG) { "Overlay requested current state." }
             sendStyleUpdate()
             lastSentCaption = null // force the caption through, unchanged or not
-            sendSubtitleUpdate(currentCaptionText())
+            sendSubtitleUpdate(currentLines)
         }
     }
 
@@ -207,7 +218,7 @@ class MainActivity : AppCompatActivity() {
         buttonFullscreen = findViewById(R.id.buttonFullscreen)
         textViewFilePath = findViewById(R.id.textViewFilePath)
         textViewCurrentTime = findViewById(R.id.textViewCurrentTime)
-        textViewSubtitle = findViewById(R.id.textViewSubtitle)
+        captionLines = CaptionLines(findViewById(R.id.captionLines))
         buttonPlayPause = findViewById(R.id.buttonPlayPause)
         buttonReset = findViewById(R.id.buttonReset)
         buttonLaunchOverlay = findViewById(R.id.buttonLaunchOverlay)
@@ -217,7 +228,7 @@ class MainActivity : AppCompatActivity() {
         buttonNextCue = findViewById(R.id.buttonNextCue)
 
         fullscreenContainer = findViewById(R.id.fullscreenContainer)
-        textViewFullscreenSubtitle = findViewById(R.id.textViewFullscreenSubtitle)
+        captionLinesFullscreen = CaptionLines(findViewById(R.id.captionLinesFullscreen))
         fullscreenControls = findViewById(R.id.fullscreenControls)
         buttonFsPlayPause = findViewById(R.id.buttonFsPlayPause)
         buttonFsPrev = findViewById(R.id.buttonFsPrev)
@@ -272,6 +283,7 @@ class MainActivity : AppCompatActivity() {
         setPlayButtonState(false) // Ensure correct initial icon
         updateOverlayButtonState()
         applyCaptionStyle()       // Apply saved caption look
+        setStatusText(getString(R.string.caption_placeholder))
 
         LocalBroadcastManager.getInstance(this).registerReceiver(
             overlayStateRequestReceiver, IntentFilter(OverlayService.ACTION_REQUEST_STATE)
@@ -415,6 +427,7 @@ class MainActivity : AppCompatActivity() {
         // Drop the previous file's state now: the load is async, and leaving the transport live
         // would let the user start playing cues that are about to be replaced.
         subtitleCues = emptyList()
+        rebuildTimeline()
         durationMs = 0L
         setControlsEnabled(false)
         val generation = loadGeneration
@@ -452,6 +465,7 @@ class MainActivity : AppCompatActivity() {
             null -> Unit
         }
         subtitleCues = result.cues
+        rebuildTimeline()
         if (subtitleCues.isEmpty()) {
             if (result.error == null) {
                 Toast.makeText(this, R.string.toast_no_cues, Toast.LENGTH_LONG).show()
@@ -475,7 +489,7 @@ class MainActivity : AppCompatActivity() {
         setStatusText(getString(R.string.caption_ready))
         textViewCurrentTime.text = formatTime(0)
         setPlayButtonState(false)
-        sendSubtitleUpdate("")
+        sendSubtitleUpdate(emptyList())
 
         // Restoring after a recreation: the file is back, now put the position back too. Position 0
         // needs no seek — and seeking there would replace the "[Ready to play]" placeholder with an
@@ -520,11 +534,11 @@ class MainActivity : AppCompatActivity() {
             logD(TAG) { "Overlay ON" }
             Toast.makeText(this, R.string.toast_overlay_shown, Toast.LENGTH_SHORT).show()
             handleLaunchOverlayClick()
-            sendSubtitleUpdate(currentCaptionText())
+            sendSubtitleUpdate(currentLines)
         } else {
             logD(TAG) { "Overlay OFF" }
             Toast.makeText(this, R.string.toast_overlay_hidden, Toast.LENGTH_SHORT).show()
-            sendSubtitleUpdate("")
+            sendSubtitleUpdate(emptyList())
             stopOverlayService()
         }
     }
@@ -565,15 +579,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Push a caption to the overlay. Skipped when the text is unchanged — the playback loop ticks
-     * 20×/s and most ticks fall in the gap between cues, where the text is a constant "".
+     * Push a caption to the overlay. Skipped when the lines are unchanged — the playback loop ticks
+     * 20×/s and most ticks carry the same caption. [animate] is true only for changes that playback
+     * itself produced; a seek or a state reply replaces the caption at once.
      */
-    private fun sendSubtitleUpdate(text: String) {
-        val textToSend = if (isOverlayUIShown) text else ""
-        if (textToSend == lastSentCaption) return
-        lastSentCaption = textToSend
-        logD(TAG) { "Broadcasting caption update: '$textToSend'" }
-        val i = Intent(ACTION_UPDATE_SUBTITLE_LOCAL).apply { putExtra(EXTRA_SUBTITLE_TEXT_LOCAL, textToSend) }
+    private fun sendSubtitleUpdate(lines: List<CaptionLines.Line>, animate: Boolean = false) {
+        val toSend = if (isOverlayUIShown) lines else emptyList()
+        if (toSend == lastSentCaption) return
+        lastSentCaption = toSend
+        logD(TAG) { "Broadcasting caption update: '${toSend.joinToString("\n") { it.text }}'" }
+        val i = Intent(OverlayService.ACTION_UPDATE_SUBTITLE).apply {
+            putExtra(OverlayService.EXTRA_LINE_KEYS, toSend.map { it.key }.toIntArray())
+            putExtra(OverlayService.EXTRA_LINE_TEXTS, toSend.map { it.text }.toTypedArray())
+            putExtra(OverlayService.EXTRA_ANIMATE, animate)
+        }
         LocalBroadcastManager.getInstance(this).sendBroadcast(i)
     }
 
@@ -583,6 +602,8 @@ class MainActivity : AppCompatActivity() {
             putExtra(OverlayService.EXTRA_TEXT_SIZE, captionTextSizeSp)
             putExtra(OverlayService.EXTRA_TEXT_COLOR, captionTextColor)
             putExtra(OverlayService.EXTRA_BOX_COLOR, captionBoxColor)
+            putExtra(OverlayService.EXTRA_TRANSITION_MS, transitionMs)
+            putExtra(OverlayService.EXTRA_TRANSITION_CURVE, transitionCurve)
         }
         LocalBroadcastManager.getInstance(this).sendBroadcast(i)
     }
@@ -625,11 +646,11 @@ class MainActivity : AppCompatActivity() {
         applyKeepScreenFlag()
 
         rebaseClock()
-        val caption = captionTextAt(pausedElapsedTimeMillis)
+        val lines = linesAt(pausedElapsedTimeMillis)
         // Also replaces any status placeholder still on screen ("[Ready to play]"): once playing,
-        // the views show captions, and updateRunnable only repaints when the cue text changes.
-        setCaptionText(caption)
-        sendSubtitleUpdate(caption)
+        // the views show captions, and updateRunnable only repaints when the lines change.
+        setCaptionLines(lines, animate = false)
+        sendSubtitleUpdate(lines)
         handler.post(updateRunnable)
     }
 
@@ -666,7 +687,7 @@ class MainActivity : AppCompatActivity() {
         setPlayButtonState(false) // Set icon to Play
         setControlsEnabled(cuesLoaded)
         sliderPlayback.value = 0.0f // Reset Slider value
-        sendSubtitleUpdate("") // Clear the overlay text
+        sendSubtitleUpdate(emptyList()) // Clear the overlay text
 
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         logD(TAG) { "Playback reset, screen allowed to turn off." }
@@ -685,7 +706,7 @@ class MainActivity : AppCompatActivity() {
         setStatusText(getString(R.string.caption_error))
         textViewCurrentTime.text = formatTime(0)
         // textViewFilePath is left alone: every caller has already set it to name the file.
-        sendSubtitleUpdate("")
+        sendSubtitleUpdate(emptyList())
 
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         logD(TAG) { "Error state reset, screen allowed to turn off." }
@@ -696,17 +717,20 @@ class MainActivity : AppCompatActivity() {
         val now = if (isPlaying) currentMediaMs() else pausedElapsedTimeMillis
         // Both directions are derived from the current position rather than a stored index, so
         // skipping stays correct after a slider drag or a seek button.
+        // Cue positions are the timeline's seek targets, not the file's start times: overlap
+        // hand-over can move where a cue is actually shown.
         val target = if (delta > 0) {
-            subtitleCues.indexOfFirst { it.startTimeMs > now }
+            subtitleCues.indices.firstOrNull { timeline.seekTargetMs(it) > now } ?: -1
         } else {
             // Inside a cue, step to the one before it; in a gap, jump back to the cue that just
             // played. Deriving this from `now` alone would stick: seeking to a cue's start leaves
             // the clock just past that start, so it would keep resolving to the same cue.
             val inCue = findCueIndexForTime(now)
-            if (inCue >= 0) inCue - 1 else subtitleCues.indexOfLast { it.startTimeMs < now }
+            if (inCue >= 0) inCue - 1
+            else subtitleCues.indices.lastOrNull { timeline.seekTargetMs(it) < now } ?: -1
         }
         if (target < 0) return
-        seekTo(subtitleCues[target].startTimeMs, target)
+        seekTo(timeline.seekTargetMs(target), target)
     }
 
     private fun seekBy(deltaMs: Long) {
@@ -723,9 +747,9 @@ class MainActivity : AppCompatActivity() {
         pausedElapsedTimeMillis = targetMs
         currentCueIndex = cueIndex ?: findCueIndexForTime(targetMs)
         textViewCurrentTime.text = formatTime(targetMs)
-        val cueText = captionTextAt(targetMs)
-        setCaptionText(cueText)
-        sendSubtitleUpdate(cueText)
+        val lines = linesAt(targetMs)
+        setCaptionLines(lines, animate = false)
+        sendSubtitleUpdate(lines)
         rebaseClock()
         if (!sliderPlayback.isPressed) {
             sliderPlayback.value = targetMs.toFloat()
@@ -744,13 +768,12 @@ class MainActivity : AppCompatActivity() {
         buttonFsPlayPause.icon = ContextCompat.getDrawable(this, iconRes)
     }
 
-    private fun currentCaptionText(): String = currentCueText
-
-    /** Update the caption text in both the windowed view and the fullscreen view. */
-    private fun setCaptionText(text: String) {
-        currentCueText = text
-        textViewSubtitle.text = text
-        textViewFullscreenSubtitle.text = text
+    /** Update the caption in both the windowed view and the fullscreen view. */
+    private fun setCaptionLines(lines: List<CaptionLines.Line>, animate: Boolean) {
+        currentLines = lines
+        statusShown = false
+        captionLines.show(lines, animate)
+        captionLinesFullscreen.show(lines, animate)
     }
 
     /**
@@ -759,9 +782,11 @@ class MainActivity : AppCompatActivity() {
      * is on screen there is no caption to show, and the overlay stays empty.
      */
     private fun setStatusText(text: String) {
-        currentCueText = ""
-        textViewSubtitle.text = text
-        textViewFullscreenSubtitle.text = text
+        currentLines = emptyList()
+        statusShown = true
+        val status = listOf(CaptionLines.Line(STATUS_LINE_KEY, text))
+        captionLines.show(status, animate = false)
+        captionLinesFullscreen.show(status, animate = false)
     }
 
     // --- Subtitle Display Update Logic ---
@@ -782,12 +807,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            if (subtitleCues.isEmpty()) { pausePlayback(); sendSubtitleUpdate(""); return } // Safety check
+            if (subtitleCues.isEmpty()) { pausePlayback(); sendSubtitleUpdate(emptyList()); return } // Safety check
 
             currentCueIndex = findCueIndexForTime(elapsedMillis)
-            val newText = captionTextAt(elapsedMillis)
-            if (currentCueText != newText) setCaptionText(newText)
-            sendSubtitleUpdate(newText) // no-ops unless the text actually changed
+            val newLines = linesAt(elapsedMillis)
+            if (currentLines != newLines) setCaptionLines(newLines, animate = true)
+            sendSubtitleUpdate(newLines, animate = true) // no-ops unless the lines actually changed
 
             val endOfPlayback = durationMs + postRollMs
             if (elapsedMillis >= endOfPlayback) {
@@ -797,18 +822,30 @@ class MainActivity : AppCompatActivity() {
                 textViewCurrentTime.text = formatTime(endOfPlayback)
                 if (!sliderPlayback.isPressed) { sliderPlayback.value = sliderPlayback.valueTo }
                 setStatusText(getString(R.string.caption_finished))
-                sendSubtitleUpdate("")
+                sendSubtitleUpdate(emptyList())
                 return // Stop runnable
             }
             handler.postDelayed(this, 50) // Update ~20 times per second
         }
     }
 
-    private fun findCueIndexForTime(elapsedMillis: Long): Int =
-        CueTimeline.indexAt(subtitleCues, elapsedMillis, preRollMs, postRollMs)
+    private fun findCueIndexForTime(elapsedMillis: Long): Int = timeline.indexAt(elapsedMillis)
 
-    private fun captionTextAt(elapsedMillis: Long): String =
-        CueTimeline.captionAt(subtitleCues, elapsedMillis, preRollMs, postRollMs)
+    private fun linesAt(elapsedMillis: Long): List<CaptionLines.Line> =
+        timeline.linesAt(elapsedMillis).map { CaptionLines.Line(it, subtitleCues[it].text) }
+
+    /**
+     * Rebuild [timeline] after the cues or a timing setting changed, and bring a paused caption
+     * up to date with it; a playing one follows on the next tick.
+     */
+    private fun rebuildTimeline() {
+        timeline = CueTimeline(subtitleCues, preRollMs, postRollMs, overlapLimitMs)
+        if (!isPlaying && !statusShown && subtitleCues.isNotEmpty()) {
+            val lines = linesAt(pausedElapsedTimeMillis)
+            setCaptionLines(lines, animate = false)
+            sendSubtitleUpdate(lines)
+        }
+    }
 
     // --- Format Time Logic ---
     private fun formatTime(millis: Long): String {
@@ -830,13 +867,27 @@ class MainActivity : AppCompatActivity() {
     private fun applyCaptionStyle() {
         val size = captionTextSizeSp
         val textColor = captionTextColor
-        val boxColor = captionBoxColor
-        textViewSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-        textViewSubtitle.setTextColor(textColor)
-        textViewSubtitle.setBackgroundColor(boxColor)
+        captionLines.setLineStyle { line ->
+            line.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+            line.setTextColor(textColor)
+        }
         // Fullscreen caption uses the same color, scaled up for presentation.
-        textViewFullscreenSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, size * 1.6f)
-        textViewFullscreenSubtitle.setTextColor(textColor)
+        captionLinesFullscreen.setLineStyle { line ->
+            line.setTextSize(TypedValue.COMPLEX_UNIT_SP, size * 1.6f)
+            line.setTextColor(textColor)
+            line.setShadowLayer(4f, 2f, 2f, Color.BLACK)
+        }
+        val box = findViewById<LinearLayout>(R.id.captionLines)
+        box.setBackgroundColor(captionBoxColor)
+        // Room for three lines whatever is showing, so the controls below do not move as lines
+        // come and go.
+        val lineHeight = TextView(this).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, size) }.lineHeight
+        box.minimumHeight = lineHeight * 3 + box.paddingTop + box.paddingBottom
+        val interpolator = CaptionLines.curve(transitionCurve)
+        listOf(captionLines, captionLinesFullscreen).forEach {
+            it.durationMs = transitionMs
+            it.interpolator = interpolator
+        }
     }
 
     // --- Fullscreen Mode ---
@@ -878,6 +929,11 @@ class MainActivity : AppCompatActivity() {
         val labelPreRoll = view.findViewById<TextView>(R.id.labelPreRoll)
         val sliderPostRoll = view.findViewById<Slider>(R.id.sliderPostRoll)
         val labelPostRoll = view.findViewById<TextView>(R.id.labelPostRoll)
+        val sliderOverlap = view.findViewById<Slider>(R.id.sliderOverlapLimit)
+        val labelOverlap = view.findViewById<TextView>(R.id.labelOverlapLimit)
+        val sliderTransition = view.findViewById<Slider>(R.id.sliderTransition)
+        val labelTransition = view.findViewById<TextView>(R.id.labelTransition)
+        val chipGroupCurve = view.findViewById<ChipGroup>(R.id.chipGroupCurve)
         val radioGroupTimeFormat = view.findViewById<RadioGroup>(R.id.radioGroupTimeFormat)
         val textTimeFormatExample = view.findViewById<TextView>(R.id.textTimeFormatExample)
         val rowFsBg = view.findViewById<LinearLayout>(R.id.rowFullscreenBg)
@@ -924,6 +980,7 @@ class MainActivity : AppCompatActivity() {
         sliderPreRoll.addOnChangeListener { _, value, _ ->
             preRollMs = value.toLong()
             labelPreRoll.text = rollLabel(R.string.setting_pre_roll, value)
+            rebuildTimeline()
         }
 
         // Post-roll
@@ -932,6 +989,38 @@ class MainActivity : AppCompatActivity() {
         sliderPostRoll.addOnChangeListener { _, value, _ ->
             postRollMs = value.toLong()
             labelPostRoll.text = rollLabel(R.string.setting_post_roll, value)
+            rebuildTimeline()
+        }
+
+        // Overlap hand-over
+        sliderOverlap.value = overlapLimitMs.toFloat().coerceIn(0f, AppSettings.MAX_OVERLAP_LIMIT_MS.toFloat())
+        labelOverlap.text = rollLabel(R.string.setting_overlap_limit, sliderOverlap.value)
+        sliderOverlap.addOnChangeListener { _, value, _ ->
+            overlapLimitMs = value.toLong()
+            labelOverlap.text = rollLabel(R.string.setting_overlap_limit, value)
+            rebuildTimeline()
+        }
+
+        // Line transition: duration and curve
+        fun transitionLabel(millis: Float) = getString(
+            R.string.label_with_seconds, getString(R.string.setting_transition), "%.2f".format(millis / 1000f)
+        )
+        sliderTransition.value = transitionMs.toFloat().coerceIn(0f, AppSettings.MAX_TRANSITION_MS.toFloat())
+        labelTransition.text = transitionLabel(sliderTransition.value)
+        sliderTransition.addOnChangeListener { _, value, _ ->
+            transitionMs = value.toLong()
+            labelTransition.text = transitionLabel(value)
+            applyCaptionStyle(); sendStyleUpdate()
+        }
+        val curveChipIds = listOf(
+            R.id.chipCurveLinear, R.id.chipCurveEaseIn, R.id.chipCurveEaseOut, R.id.chipCurveEaseInOut
+        )
+        chipGroupCurve.check(curveChipIds[transitionCurve.coerceIn(0, curveChipIds.lastIndex)])
+        chipGroupCurve.setOnCheckedStateChangeListener { _, checkedIds ->
+            val index = curveChipIds.indexOf(checkedIds.firstOrNull())
+            if (index < 0) return@setOnCheckedStateChangeListener
+            transitionCurve = index
+            applyCaptionStyle(); sendStyleUpdate()
         }
 
         // Time format

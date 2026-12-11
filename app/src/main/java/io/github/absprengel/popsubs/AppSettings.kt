@@ -21,6 +21,15 @@ object AppSettings {
     private const val KEY_POST_ROLL = "post_roll_ms"
     private const val KEY_FULLSCREEN_BG = "fullscreen_bg_color"
     private const val KEY_TIME_FORMAT = "time_format"
+    private const val KEY_OVERLAP_LIMIT = "overlap_limit_ms"
+    private const val KEY_TRANSITION_MS = "transition_ms"
+    private const val KEY_TRANSITION_CURVE = "transition_curve"
+
+    // Transition curve indices (stored in prefs as Int); CaptionLines.curve maps them.
+    const val CURVE_LINEAR = 0
+    const val CURVE_EASE_IN = 1
+    const val CURVE_EASE_OUT = 2
+    const val CURVE_EASE_IN_OUT = 3
 
     // Defaults chosen to match the app's original hardcoded look.
     const val DEFAULT_TEXT_SIZE = 18f
@@ -34,6 +43,11 @@ object AppSettings {
     // dialogue without noticeably outstaying a cue. Users can still set it to 0.
     const val DEFAULT_POST_ROLL = 700L
     val DEFAULT_FULLSCREEN_BG = Color.BLACK
+    // Short enough that only near-misses in a file's timing, or a small pre-roll, are handed over
+    // instead of stacked; a deliberate two-speaker overlap is usually longer.
+    const val DEFAULT_OVERLAP_LIMIT = 300L
+    const val DEFAULT_TRANSITION_MS = 250L
+    const val DEFAULT_TRANSITION_CURVE = CURVE_EASE_IN_OUT
 
     // Bounds used by the settings sliders.
     const val MIN_TEXT_SIZE = 12f
@@ -41,6 +55,8 @@ object AppSettings {
     const val MIN_SPEED = 0.5f
     const val MAX_SPEED = 2.0f
     const val MAX_ROLL_MS = 3000L
+    const val MAX_OVERLAP_LIMIT_MS = 3000L
+    const val MAX_TRANSITION_MS = 1000L
 
     // Time format indices (stored in prefs as Int)
     const val TIME_FORMAT_MMSSMS = 0  // 01:23.456
@@ -86,6 +102,20 @@ object AppSettings {
     var Context.timeFormatIndex: Int
         get() = prefs(this).getInt(KEY_TIME_FORMAT, TIME_FORMAT_MMSSMS)
         set(value) = prefs(this).edit().putInt(KEY_TIME_FORMAT, value).apply()
+
+    /** Overlaps up to this long are handed over between cues instead of stacked; 0 = never. */
+    var Context.overlapLimitMs: Long
+        get() = prefs(this).getLong(KEY_OVERLAP_LIMIT, DEFAULT_OVERLAP_LIMIT)
+        set(value) = prefs(this).edit().putLong(KEY_OVERLAP_LIMIT, value).apply()
+
+    /** Fade-and-glide time for a caption line entering or leaving; 0 = instant. */
+    var Context.transitionMs: Long
+        get() = prefs(this).getLong(KEY_TRANSITION_MS, DEFAULT_TRANSITION_MS)
+        set(value) = prefs(this).edit().putLong(KEY_TRANSITION_MS, value).apply()
+
+    var Context.transitionCurve: Int
+        get() = prefs(this).getInt(KEY_TRANSITION_CURVE, DEFAULT_TRANSITION_CURVE)
+        set(value) = prefs(this).edit().putInt(KEY_TRANSITION_CURVE, value).apply()
 
     /** Preset swatches offered in the settings sheet for text / box / background colors. */
     val TEXT_COLOR_SWATCHES = intArrayOf(

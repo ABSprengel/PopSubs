@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One cue's line in a caption; size, colour and shadow are applied in code per surface.
+     No theme attributes: the overlay inflates this from a Service context, which has no theme. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center" />

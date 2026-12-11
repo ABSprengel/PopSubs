@@ -20,19 +20,25 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
-import android.widget.TextView
+import android.graphics.Color
 import androidx.core.app.NotificationCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import io.github.absprengel.popsubs.AppSettings.captionTextSizeSp
 import io.github.absprengel.popsubs.AppSettings.captionTextColor
 import io.github.absprengel.popsubs.AppSettings.captionBoxColor
+import io.github.absprengel.popsubs.AppSettings.transitionCurve
+import io.github.absprengel.popsubs.AppSettings.transitionMs
 
 class OverlayService : Service() {
 
     companion object {
         // These constants MUST match the ones used in MainActivity
         const val ACTION_UPDATE_SUBTITLE = "io.github.absprengel.popsubs.UPDATE_SUBTITLE"
-        const val EXTRA_SUBTITLE_TEXT = "subtitle_text"
+        /** The caption as parallel arrays: each line's cue index (its identity) and its text. */
+        const val EXTRA_LINE_KEYS = "line_keys"
+        const val EXTRA_LINE_TEXTS = "line_texts"
+        /** False for a seek or a state reply: the caption changes without a transition. */
+        const val EXTRA_ANIMATE = "animate"
         // Live caption styling broadcast
         const val ACTION_UPDATE_STYLE = "io.github.absprengel.popsubs.UPDATE_STYLE"
 
@@ -45,6 +51,8 @@ class OverlayService : Service() {
         const val EXTRA_TEXT_SIZE = "text_size"
         const val EXTRA_TEXT_COLOR = "text_color"
         const val EXTRA_BOX_COLOR = "box_color"
+        const val EXTRA_TRANSITION_MS = "transition_ms"
+        const val EXTRA_TRANSITION_CURVE = "transition_curve"
 
         /** Start-command action sent by the notification's stop button. */
         const val ACTION_STOP = "io.github.absprengel.popsubs.STOP_OVERLAY"
@@ -69,7 +77,10 @@ class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var overlayView: View
     private lateinit var overlayRoot: LinearLayout
-    private lateinit var textViewOverlaySubtitle: TextView
+    private lateinit var captionLines: CaptionLines
+
+    /** The box background's opacity as last set by [captionLines]; survives a box color change. */
+    private var boxOpacity = 0f
     private lateinit var params: WindowManager.LayoutParams
 
     // Listens for broadcasts from MainActivity containing subtitle text / style
@@ -77,15 +88,20 @@ class OverlayService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 ACTION_UPDATE_SUBTITLE -> {
-                    val subtitleText = intent.getStringExtra(EXTRA_SUBTITLE_TEXT) ?: ""
-                    logD(TAG) { "Received subtitle broadcast: '$subtitleText'" }
-                    updateSubtitleText(subtitleText)
+                    val keys = intent.getIntArrayExtra(EXTRA_LINE_KEYS) ?: IntArray(0)
+                    val texts = intent.getStringArrayExtra(EXTRA_LINE_TEXTS) ?: emptyArray()
+                    val lines = keys.zip(texts) { key, text -> CaptionLines.Line(key, text) }
+                    val animate = intent.getBooleanExtra(EXTRA_ANIMATE, false)
+                    logD(TAG) { "Received subtitle broadcast: '${lines.joinToString("\n") { it.text }}'" }
+                    updateCaption(lines, animate)
                 }
                 ACTION_UPDATE_STYLE -> {
                     val size = intent.getFloatExtra(EXTRA_TEXT_SIZE, AppSettings.DEFAULT_TEXT_SIZE)
                     val textColor = intent.getIntExtra(EXTRA_TEXT_COLOR, AppSettings.DEFAULT_TEXT_COLOR)
                     val boxColor = intent.getIntExtra(EXTRA_BOX_COLOR, AppSettings.DEFAULT_BOX_COLOR)
-                    applyStyle(size, textColor, boxColor)
+                    val transition = intent.getLongExtra(EXTRA_TRANSITION_MS, AppSettings.DEFAULT_TRANSITION_MS)
+                    val curve = intent.getIntExtra(EXTRA_TRANSITION_CURVE, AppSettings.DEFAULT_TRANSITION_CURVE)
+                    applyStyle(size, textColor, boxColor, transition, curve)
                 }
             }
         }
@@ -107,9 +123,20 @@ class OverlayService : Service() {
             // Inflate the overlay layout
             overlayView = LayoutInflater.from(this).inflate(R.layout.overlay_layout, null)
             overlayRoot = overlayView.findViewById(R.id.overlayRoot)
-            textViewOverlaySubtitle = overlayView.findViewById(R.id.textViewOverlaySubtitle)
+            // The box is shown while any line is on screen, including one still fading out.
+            captionLines = CaptionLines(
+                overlayRoot,
+                onEmptyChanged = { empty ->
+                    logD(TAG) { if (empty) "Hiding overlay view (no caption)." else "Showing overlay view." }
+                    overlayView.visibility = if (empty) View.GONE else View.VISIBLE
+                },
+                onOpacityChanged = { opacity ->
+                    boxOpacity = opacity
+                    overlayRoot.background?.alpha = (opacity * 255).toInt()
+                },
+            )
             // Apply the saved caption style right away
-            applyStyle(captionTextSizeSp, captionTextColor, captionBoxColor)
+            applyStyle(captionTextSizeSp, captionTextColor, captionBoxColor, transitionMs, transitionCurve)
 
             // Get WindowManager service
             windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -236,40 +263,30 @@ class OverlayService : Service() {
         stopSelf()
     }
 
-    // Apply caption text size / color and box background color to the overlay
-    private fun applyStyle(sizeSp: Float, textColor: Int, boxColor: Int) {
-        if (::textViewOverlaySubtitle.isInitialized) {
-            textViewOverlaySubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
-            textViewOverlaySubtitle.setTextColor(textColor)
+    /** Applies caption text size / color, box background color and transition to the overlay. */
+    private fun applyStyle(sizeSp: Float, textColor: Int, boxColor: Int, transitionMs: Long, curve: Int) {
+        if (::captionLines.isInitialized) {
+            captionLines.setLineStyle { line ->
+                line.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+                line.setTextColor(textColor)
+                line.setShadowLayer(2f, 1f, 1f, Color.BLACK)
+            }
+            captionLines.durationMs = transitionMs
+            captionLines.interpolator = CaptionLines.curve(curve)
         }
         if (::overlayRoot.isInitialized) {
             overlayRoot.setBackgroundColor(boxColor)
+            overlayRoot.background?.alpha = (boxOpacity * 255).toInt()
         }
     }
 
-    /** Shows [text] in the overlay, or hides the whole overlay window when it is blank. */
-    private fun updateSubtitleText(text: String) {
-        // Check if views are initialized before accessing them
-        // This prevents crashes if update is called before onCreate finishes or after onDestroy starts
-        if (::textViewOverlaySubtitle.isInitialized && ::overlayView.isInitialized) {
-            if (text.isBlank()) {
-                // Hide the entire overlay view if the text is blank/empty
-                // Check current visibility to avoid redundant calls
-                if (overlayView.visibility != View.GONE) {
-                    logD(TAG) { "Hiding overlay view (blank text received)." }
-                    overlayView.visibility = View.GONE
-                }
-            } else {
-                // Show the overlay view and set the text if text is not blank
-                // Check current visibility to avoid redundant calls
-                if (overlayView.visibility != View.VISIBLE) {
-                    logD(TAG) { "Showing overlay view." }
-                    overlayView.visibility = View.VISIBLE
-                }
-                textViewOverlaySubtitle.text = text
-            }
+    /** Shows [lines] in the overlay; the window's content is hidden once none are left. */
+    private fun updateCaption(lines: List<CaptionLines.Line>, animate: Boolean) {
+        // Updates can arrive before onCreate finished setting up, or after a failed setup.
+        if (::captionLines.isInitialized) {
+            captionLines.show(lines, animate)
         } else {
-            Log.w(TAG, "Overlay views not initialized when trying to update text ('$text').")
+            Log.w(TAG, "Overlay views not initialized when trying to update the caption.")
         }
     }
 }

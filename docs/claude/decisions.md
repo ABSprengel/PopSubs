@@ -74,3 +74,30 @@ Rejected: prompting from inside Gradle (the daemon has no console, `System.conso
 Not harmless, as checked on 2026-12-10: GitHub release v2.0 does carry an APK signed with the old key (certificate SHA-256 `195aad3b…faa2a`, CN=ASprengel), while v2.1 is signed with the new one (`7e53ca79…0f88`, CN=ABSprengel).
 v2.0 installs therefore cannot update to v2.1 in place; the v2.1 release notes tell users to uninstall first, and their settings do not carry over.
 v1.x has a different `applicationId` and was never upgradable to 2.x anyway.
+
+## 2026-12-11 — Overlap hand-over by reading speed; per-line caption transitions
+
+The user asked for an option to stop pre-/post-roll producing stacked captions below a settable time, for text position transitions, and for fades with configurable time and curve.
+
+**Overlap.** One setting, `overlapLimitMs` (default 300 ms, 0 = off): any two cues whose shown windows overlap for at most that long are handed over instead of stacked, whether the overlap comes from pre-roll or from the file's own timing.
+Who gives way follows the user's answer (2026-12-11), "based on the character over displayed time of the lines", given instead of the two fixed alternatives offered ("the next line waits", "the current line is cut").
+The formula is Claude's reading of that answer, not a stated requirement: the contested time is split so both cues get the same characters per second, which places the boundary at the pair's combined span divided in proportion to text length, clamped to the contested interval.
+Consequence worth knowing: with a large pre-roll and limit, a short cue before a long one can leave the screen before its own file start, and a short cue after a long one can appear after its file start.
+Cue skipping therefore seeks to `CueTimeline.seekTargetMs`, the file start moved into the cue's shown window, rather than to the file start.
+Longer overlaps, same-start cues and a cue lying wholly inside another stay stacked, since those are simultaneous captions; a cue has one window, so splitting a containment would lose the outer cue's tail.
+Post-roll keeps its 2026-08-03 role and only fills silence, so it never stacks and needs no limit.
+Pre-roll is clamped at 0, so the first cue does not gain reading time that is never on screen.
+
+Rejected: making padding never stack unconditionally (pre-roll would then do nothing in dense dialogue, which is where a read-ahead matters most); a separate tolerance only for file overlaps (two knobs for one symptom).
+
+**Transitions.** "Text position transition" was clarified by the user (2026-12-11) as the remaining lines gliding when a line stacks on or leaves, not a slide-in effect and not a movable overlay.
+Each cue is its own TextView, keyed by cue index; a line enters by fading in while its height grows from 0 and leaves by fading out while collapsing.
+Animating height rather than translation is what keeps it working in the overlay's wrap-content window, which clips anything translated outside it.
+One duration (0–1 s, 0 = instant, default 0.25 s) and one curve (linear or the CSS ease-in / ease-out / ease-in-out béziers, default ease-in-out) apply to both entering and leaving.
+`ValueAnimator` follows the system animator scale; transitions run in wall time, not playback time.
+
+Rejected: a separate "None / Fade / Slide" style setting (duration 0 already means none, and the slide was not what was asked); a crossfade of the whole caption in one TextView (a line that stays would blink whenever a second line stacked on or left); `LayoutTransition` (its bounds animation fights the overlay window's instant resize).
+
+The overlay's box background follows the most opaque line, so a caption appearing from nothing or leaving for nothing fades with its box; without this, the box's padding showed as an empty bar for the whole transition (seen on Waydroid, 2026-12-11).
+
+**Accepted cost:** while one line replaces another, both are briefly in the layout, so the overlay box grows by up to a line during the transition, and its background dips to about half opacity at the crossing, where no line is settled. The box width changes when the widest line has gone, without a transition.
