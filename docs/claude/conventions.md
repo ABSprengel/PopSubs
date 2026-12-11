@@ -65,6 +65,10 @@ Each of these exists because the alternative broke something. Changing one shoul
   that already honours "Remove animations", except anything settling through `ViewDragHelper`.
   So the settings sheet's `BottomSheetBehavior` state is set *before* `dialog.show()`, where it
   applies without a settle; don't move it back into the show listener.
+- **Scrolling content in a `BottomSheetDialog` is a `NestedScrollView`, never a `ScrollView`.**
+  A plain `ScrollView` does not report nested scrolls, so the sheet takes every downward drag as
+  a drag of the sheet and closes it instead of scrolling back up (observed on Waydroid 2026-12-11:
+  a slow 200 px swipe from the bottom closed the settings sheet before, scrolled it after).
 - New user-facing strings go in `res/values/strings.xml` (don't hardcode in layouts).
 - All position changes go through `seekTo()` — see
   [architecture.md](architecture.md#playback-clock-important).
