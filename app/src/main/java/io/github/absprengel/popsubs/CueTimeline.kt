@@ -38,16 +38,22 @@ class CueTimeline(
      * Overlaps longer than the limit stay stacked, as do cues sharing a start and a cue lying
      * wholly inside another: those are simultaneous captions, not sloppy timing. A cue gets one
      * window, so splitting the outer cue of a containment would lose its tail.
+     *
+     * Both window comparisons are strict, and both read the windows as already adjusted, so the
+     * boundary always falls strictly inside each window and no cue is left with an empty one.
+     * Two windows can share a start even when the files' starts differ, once pre-roll is clamped
+     * at 0.
      */
     private fun resolveOverlaps(limitMs: Long) {
         if (limitMs <= 0) return
         for (b in cues.indices) {
             for (a in 0 until b) {
                 if (cues[a].startTimeMs >= cues[b].startTimeMs) continue
+                if (shownFrom[b] <= shownFrom[a]) continue
                 val contestedFrom = maxOf(shownFrom[a], shownFrom[b])
                 val contestedUntil = shownUntil[a]
                 if (contestedUntil <= contestedFrom) continue
-                if (shownUntil[b] < shownUntil[a]) continue
+                if (shownUntil[b] <= shownUntil[a]) continue
                 if (contestedUntil - contestedFrom > limitMs) continue
                 val lenA = readingLength(cues[a].text).toDouble()
                 val lenB = readingLength(cues[b].text).toDouble()
@@ -59,6 +65,13 @@ class CueTimeline(
             }
         }
     }
+
+    /**
+     * Where to seek to show cue [i]: its file start, moved into its shown window. A hand-over can
+     * start the window after the file start, or (with pre-roll) end it before; seeking to the bare
+     * file start would then show the neighbour, and cue skipping would step over this cue.
+     */
+    fun seekTargetMs(i: Int): Long = cues[i].startTimeMs.coerceIn(shownFrom[i], shownUntil[i] - 1)
 
     private fun shownAt(i: Int, t: Long) = t >= shownFrom[i] && t < shownUntil[i]
 

@@ -80,7 +80,10 @@ v1.x has a different `applicationId` and was never upgradable to 2.x anyway.
 The user asked for an option to stop pre-/post-roll producing stacked captions below a settable time, for text position transitions, and for fades with configurable time and curve.
 
 **Overlap.** One setting, `overlapLimitMs` (default 300 ms, 0 = off): any two cues whose shown windows overlap for at most that long are handed over instead of stacked, whether the overlap comes from pre-roll or from the file's own timing.
-The contested time is split so both cues get the same characters per second, as the user chose (2026-12-11) over the two fixed alternatives offered: "the next line waits" and "the current line is cut".
+Who gives way follows the user's answer (2026-12-11), "based on the character over displayed time of the lines", given instead of the two fixed alternatives offered ("the next line waits", "the current line is cut").
+The formula is Claude's reading of that answer, not a stated requirement: the contested time is split so both cues get the same characters per second, which places the boundary at the pair's combined span divided in proportion to text length, clamped to the contested interval.
+Consequence worth knowing: with a large pre-roll and limit, a short cue before a long one can leave the screen before its own file start, and a short cue after a long one can appear after its file start.
+Cue skipping therefore seeks to `CueTimeline.seekTargetMs`, the file start moved into the cue's shown window, rather than to the file start.
 Longer overlaps, same-start cues and a cue lying wholly inside another stay stacked, since those are simultaneous captions; a cue has one window, so splitting a containment would lose the outer cue's tail.
 Post-roll keeps its 2026-08-03 role and only fills silence, so it never stacks and needs no limit.
 Pre-roll is clamped at 0, so the first cue does not gain reading time that is never on screen.

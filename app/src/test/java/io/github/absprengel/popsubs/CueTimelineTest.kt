@@ -1,6 +1,7 @@
 package io.github.absprengel.popsubs
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CueTimelineTest {
@@ -105,6 +106,33 @@ class CueTimelineTest {
         val t = CueTimeline(sloppy, 0, 700, 300)
         assertEquals(listOf(1), t.linesAt(2000)) // the first cue no longer stacks back in
         assertEquals(listOf(1), t.linesAt(3100))
+    }
+
+    @Test
+    fun `every cue is shown at its own seek target`() {
+        val longFirst = listOf(SubtitleCue(1000, 3000, "a much longer first line of text"), SubtitleCue(2900, 5000, "short"))
+        val preRolledPast = listOf(SubtitleCue(1000, 1500, "a"), SubtitleCue(1200, 3000, "b".repeat(30)))
+        val fixtures = listOf(
+            // Longer text first: the split clamps to the first cue's end, after the second's start.
+            longFirst to CueTimeline(longFirst, 0, 0, 300),
+            // Pre-roll and a long second line put the boundary before the first cue's file start.
+            preRolledPast to CueTimeline(preRolledPast, 1000, 0, 3000),
+            handover to CueTimeline(handover, 1000, 0, 1000),
+            cues to CueTimeline(cues, 300, 700, 3000),
+        )
+        for ((list, t) in fixtures) {
+            for (i in list.indices) {
+                val at = t.seekTargetMs(i)
+                assertTrue("cue $i of $list not shown at $at", i in t.linesAt(at))
+            }
+        }
+    }
+
+    @Test
+    fun `windows that share a start after clamping stay stacked`() {
+        // Pre-roll clamps both windows to start at 0; splitting would leave the first one empty.
+        val t = CueTimeline(listOf(SubtitleCue(300, 1500, "a"), SubtitleCue(800, 3000, "b".repeat(30))), 1000, 0, 3000)
+        assertEquals(listOf(0, 1), t.linesAt(100))
     }
 
     @Test

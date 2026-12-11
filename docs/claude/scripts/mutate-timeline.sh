@@ -20,10 +20,12 @@ backup="$log_dir/CueTimeline.kt.orig"
 # id | literal anchor (must occur exactly once) | replacement
 mutations=(
   'no-resolution|        if (limitMs <= 0) return|        return'
-  'stack-containment|                if (shownUntil[b] < shownUntil[a]) continue|'
+  'stack-containment|                if (shownUntil[b] <= shownUntil[a]) continue|'
   'swap-split|((lenA * shownUntil[b] + lenB * shownFrom[a])|((lenB * shownUntil[b] + lenA * shownFrom[a])'
   'limit-exclusive|                if (contestedUntil - contestedFrom > limitMs) continue|                if (contestedUntil - contestedFrom >= limitMs) continue'
   'negative-start|(cues[it].startTimeMs - preRollMs).coerceAtLeast(0)|(cues[it].startTimeMs - preRollMs)'
+  'seek-file-start|cues[i].startTimeMs.coerceIn(shownFrom[i], shownUntil[i] - 1)|cues[i].startTimeMs'
+  'shared-start|                if (shownFrom[b] <= shownFrom[a]) continue|'
   'no-clamp|                    .coerceIn(contestedFrom, contestedUntil)|'
 )
 

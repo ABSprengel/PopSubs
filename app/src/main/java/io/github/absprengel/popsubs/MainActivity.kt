@@ -717,17 +717,20 @@ class MainActivity : AppCompatActivity() {
         val now = if (isPlaying) currentMediaMs() else pausedElapsedTimeMillis
         // Both directions are derived from the current position rather than a stored index, so
         // skipping stays correct after a slider drag or a seek button.
+        // Cue positions are the timeline's seek targets, not the file's start times: overlap
+        // hand-over can move where a cue is actually shown.
         val target = if (delta > 0) {
-            subtitleCues.indexOfFirst { it.startTimeMs > now }
+            subtitleCues.indices.firstOrNull { timeline.seekTargetMs(it) > now } ?: -1
         } else {
             // Inside a cue, step to the one before it; in a gap, jump back to the cue that just
             // played. Deriving this from `now` alone would stick: seeking to a cue's start leaves
             // the clock just past that start, so it would keep resolving to the same cue.
             val inCue = findCueIndexForTime(now)
-            if (inCue >= 0) inCue - 1 else subtitleCues.indexOfLast { it.startTimeMs < now }
+            if (inCue >= 0) inCue - 1
+            else subtitleCues.indices.lastOrNull { timeline.seekTargetMs(it) < now } ?: -1
         }
         if (target < 0) return
-        seekTo(subtitleCues[target].startTimeMs, target)
+        seekTo(timeline.seekTargetMs(target), target)
     }
 
     private fun seekBy(deltaMs: Long) {

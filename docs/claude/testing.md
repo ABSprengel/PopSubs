@@ -27,7 +27,9 @@ are two, and `--stop` only ends the first:
 Lint warnings left on purpose: `UseKtx` (style only), `InflateParams` (a `null` root is right for
 the overlay window and the settings sheet), `ImplicitSamInstance` on `stopService` (it matches by
 component, not identity), `MonochromeLauncherIcon` (themed icon not made), and the dependency-version
-warnings, which are an upgrade decision. Anything else lint reports is new.
+warnings, which are an upgrade decision. `MergeRootFrame` (`activity_main.xml`), `Overdraw` (the
+overlay box's own background) and `VectorPath` were found already present on `master` on
+2026-12-11 and are not yet decided on. Anything else lint reports is new.
 
 `testOptions.unitTests.isReturnDefaultValues` is on so `android.util.Log` stubs don't throw — keep
 it if you add anything to `SubtitleParser`.

@@ -37,7 +37,9 @@ Position is derived from `System.nanoTime()`:
   to the contested interval. Longer overlaps, same-start cues and a cue wholly inside another stay
   stacked. **Post-roll** then only fills silence after a cue's shown end. `indexAt` gives the
   first shown cue's **index** (or -1), used for cue skipping; `linesAt` gives every shown cue's
-  index, which `MainActivity.linesAt()` turns into caption lines.
+  index, which `MainActivity.linesAt()` turns into caption lines; `seekTargetMs` gives the
+  position at which a cue is shown, which is what `skipToCue` seeks to (hand-over can move a
+  cue's window off its file start).
 - Play at the end (position ≥ `durationMs + postRollMs`) restarts from 0.
 - All position changes go through `seekTo()`, which keeps `currentCueIndex`, the clock, the slider,
   the caption and the overlay in sync. Add new seek affordances by calling it, not by poking
